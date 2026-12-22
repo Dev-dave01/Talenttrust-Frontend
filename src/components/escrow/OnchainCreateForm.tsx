@@ -1,6 +1,7 @@
 'use client';
 
 import { FormEvent, useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
 import { stroopsFromXlm, xlmFromStroops, StroopConversionError } from '@/lib/stellar/stroops';
 import { getWalletAddress, getWalletNetworkDetails } from '@/lib/stellar/createContract/freighter';
 import { buildCreateContractTx, TESTNET_PASSPHRASE, XLM_SAC_ID } from '@/lib/stellar/createContract/escrow';
@@ -13,7 +14,23 @@ type OnchainPhase = 'idle' | 'simulating' | 'signing' | 'submitting' | 'confirme
 
 interface OnchainResult {
   hash: string;
-  escrowId: string;
+  /** Decimal escrow id when the contract returned a usable one, else null. */
+  escrowId: string | null;
+}
+
+/**
+ * Strictly parse the create_contract return value into a linkable escrow id.
+ * The on-chain page only accepts positive safe integers, so anything else
+ * (missing, string, out-of-range) yields null and the id is omitted.
+ */
+function parseEscrowId(value: unknown): string | null {
+  if (typeof value === 'bigint') {
+    return value > 0n && value <= BigInt(Number.MAX_SAFE_INTEGER) ? value.toString() : null;
+  }
+  if (typeof value === 'number' && Number.isSafeInteger(value) && value > 0) {
+    return String(value);
+  }
+  return null;
 }
 
 const phaseLabel: Record<OnchainPhase, string> = {
@@ -144,7 +161,7 @@ export function OnchainCreateForm() {
       setPhase('signing');
       const { hash, returnValue } = await simulateSignSubmit(tx, { signal: controller.signal });
       if (controller.signal.aborted) return;
-      setResult({ hash, escrowId: String(returnValue ?? '?') });
+      setResult({ hash, escrowId: parseEscrowId(returnValue) });
       setPhase('confirmed');
     } catch (err) {
       if (isTransactionCancelled(err) || controller.signal.aborted) return;
@@ -233,7 +250,16 @@ export function OnchainCreateForm() {
         )}
         {phase === 'confirmed' && result && (
           <p className="small" style={{ margin: 0, color: 'var(--ok)' }} ref={successRef} tabIndex={-1}>
-            ✓ On-chain escrow #{result.escrowId} created!{' '}
+            {result.escrowId ? (
+              <>
+                ✓ On-chain escrow #{result.escrowId} created!{' '}
+                <Link href={`/contracts/onchain/${result.escrowId}`} style={{ color: 'var(--ok)' }}>
+                  Manage escrow
+                </Link>{' '}
+              </>
+            ) : (
+              <>✓ On-chain escrow created! </>
+            )}
             <a href={txExplorerUrl(result.hash)} target="_blank" rel="noreferrer" style={{ color: 'var(--ok)' }}>
               View transaction ↗
             </a>

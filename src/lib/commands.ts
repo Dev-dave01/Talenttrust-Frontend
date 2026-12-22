@@ -9,7 +9,7 @@ export interface CommandItem {
   subtitle?: string;
   category: 'Navigation' | 'Escrows' | 'Reputation' | 'Actions' | 'Recent';
   href?: string;
-  actionType?: 'copy-contract' | 'open-docs';
+  actionType?: 'copy-contract' | 'open-docs' | 'light' | 'dark' | 'system';
   shortcut?: string;
 }
 
@@ -21,6 +21,13 @@ export const staticCommands: CommandItem[] = [
     category: 'Navigation' as const,
     href: item.href,
   })),
+  {
+    id: 'nav-/status',
+    title: 'System status',
+    subtitle: '/status',
+    category: 'Navigation' as const,
+    href: '/status',
+  },
   {
     id: 'action-copy-contract',
     title: 'Copy contract ID',
@@ -34,6 +41,27 @@ export const staticCommands: CommandItem[] = [
     subtitle: apiDocsUrl,
     category: 'Actions' as const,
     actionType: 'open-docs' as const,
+  },
+  {
+    id: 'action-theme-light',
+    title: 'Set theme to Light',
+    subtitle: 'light theme',
+    category: 'Actions' as const,
+    actionType: 'light' as const,
+  },
+  {
+    id: 'action-theme-dark',
+    title: 'Set theme to Dark',
+    subtitle: 'dark theme',
+    category: 'Actions' as const,
+    actionType: 'dark' as const,
+  },
+  {
+    id: 'action-theme-system',
+    title: 'Set theme to System',
+    subtitle: 'system theme',
+    category: 'Actions' as const,
+    actionType: 'system' as const,
   },
 ];
 
@@ -134,6 +162,9 @@ const COMMAND_CATEGORIES: readonly CommandItem['category'][] = [
 const COMMAND_ACTION_TYPES: readonly NonNullable<CommandItem['actionType']>[] = [
   'copy-contract',
   'open-docs',
+  'light',
+  'dark',
+  'system',
 ];
 
 /**

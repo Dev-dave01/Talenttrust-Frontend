@@ -36,8 +36,7 @@ const DEFAULT_RPC: Record<StellarNetwork, string> = {
 
 /**
  * Return the canonical Stellar network passphrase for a network name.
- * Mirrors the logic in network.ts#expectedPassphrase (which is intentionally
- * kept separate and not modified here).
+ * Used by stellarConfig.passphrase (which network.ts#expectedPassphrase delegates to).
  */
 export function passphraseForNetwork(network: StellarNetwork | string): string {
   switch (network) {

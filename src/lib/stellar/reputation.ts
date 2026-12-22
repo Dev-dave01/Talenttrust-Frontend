@@ -70,3 +70,18 @@ export async function readOnChainReputation(address: string): Promise<OnChainRep
     averageRating: computeAverageRating(totalRating, completedContracts),
   };
 }
+
+/**
+ * Read a client's reputation from the escrow contract via a read-only
+ * simulation of get_client_reputation(client).
+ */
+export async function readOnChainClientReputation(address: string): Promise<OnChainReputation> {
+  const result = await simulateRead('get_client_reputation', [address]);
+  const { completedContracts, totalRating } = parseReputation(result);
+  return {
+    address,
+    completedContracts,
+    totalRating,
+    averageRating: computeAverageRating(totalRating, completedContracts),
+  };
+}

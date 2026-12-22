@@ -16,6 +16,7 @@ import ServiceWorkerRegister from '@/components/ServiceWorkerRegister';
 import OfflineIndicator from '@/components/OfflineIndicator';
 import { site, explorerUrl, apiDocsUrl, BRAND_THEME_COLORS } from '@/lib/site';
 import { rootMetadata } from '@/lib/metadata';
+import { themeScript } from '@/lib/securityHeaders';
 
 export const metadata = rootMetadata;
 
@@ -32,11 +33,9 @@ export const viewport: Viewport = {
 /**
  * Blocking inline script: reads tt.theme from localStorage and sets
  * data-theme on <html> before any CSS or React renders, preventing FOUC.
- * Wrapped in try/catch so storage errors silently fall back to System mode.
- * The nonce attribute is intentionally omitted here; attach it via
- * middleware when a CSP nonce is available.
+ * Defined in one place in security-headers.cjs and re-exported by
+ * src/lib/securityHeaders.ts so the CSP SHA-256 hash always matches.
  */
-const themeScript = `(function(){try{var t=localStorage.getItem('tt.theme');if(t==='light'||t==='dark'){document.documentElement.setAttribute('data-theme',t);}}catch(e){}})();`;
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (

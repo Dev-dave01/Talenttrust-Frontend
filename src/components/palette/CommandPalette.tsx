@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
+import { useTheme } from '@/hooks/useTheme';
 import {
   CommandItem,
   staticCommands,
@@ -24,6 +25,7 @@ export function CommandPalette() {
   const triggerRef = useRef<HTMLElement | null>(null);
   const listboxRef = useRef<HTMLUListElement>(null);
   const router = useRouter();
+  const [theme, setTheme] = useTheme();
 
   // Load recent commands
   useEffect(() => {
@@ -141,6 +143,17 @@ export function CommandPalette() {
     if (cmd.actionType === 'open-docs') {
       window.open(apiDocsUrl, '_blank');
       setAnnouncement('Opening API documentation');
+      return;
+    }
+
+    if (cmd.actionType === 'light' || cmd.actionType === 'dark' || cmd.actionType === 'system') {
+      setTheme(cmd.actionType);
+      const themeNames: Record<string, string> = {
+        light: 'Light',
+        dark: 'Dark',
+        system: 'System',
+      };
+      setAnnouncement(`Theme set to ${themeNames[cmd.actionType]}`);
       return;
     }
   };

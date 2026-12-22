@@ -61,6 +61,8 @@
  * - `onSimulate` / `onSign` async hooks awaited inside the fake; return a
  *                           deferred promise to pause the pipeline mid-stage
  *                           (e.g. to assert progress labels in order).
+ *                           `onSimulate` receives the contract function name
+ *                           and its ScVal arguments.
  *
  * Every RPC/wallet call is recorded in order in `fake.calls`
  * ('getAccount', 'simulateTransaction', 'signTransaction', 'sendTransaction',
@@ -99,8 +101,8 @@ export interface FakeSorobanScript {
   signRejection?: Error;
   /** Address the fake wallet reports from getAddress. */
   walletAddress?: string;
-  /** Awaited inside simulateTransaction; receives the contract fn name. */
-  onSimulate?: (functionName: string | null) => Promise<void>;
+  /** Awaited inside simulateTransaction; receives the contract fn name and args. */
+  onSimulate?: (functionName: string | null, args: xdr.ScVal[]) => Promise<void>;
   /** Awaited inside the wallet's signTransaction. */
   onSign?: () => Promise<void>;
 }
@@ -128,17 +130,50 @@ export interface FakeSoroban {
   script: FakeSorobanScript;
 }
 
-/** Extract the invoked contract function name from a built transaction. */
-function functionNameOf(tx: any): string | null {
+/**
+ * Extract the invoked contract function name and args from a built transaction.
+ */
+function invokeContractCall(tx: any): { name: string | null; args: xdr.ScVal[] } {
   try {
+    const invoke = tx?.operations?.[0]?.func?.invokeContract;
+    const rawName = invoke?.functionName;
+    if (rawName == null) return { name: null, args: [] };
     // functionName is an XdrString in the installed SDK, not a plain string.
-    const fn = tx?.operations?.[0]?.func?.invokeContract?.functionName;
-    if (fn == null) return null;
-    const name = typeof fn === 'string' ? fn : String(fn);
-    return name || null;
+    const name = typeof rawName === 'string' ? rawName : String(rawName);
+    return {
+      name: name || null,
+      args: Array.isArray(invoke?.args) ? invoke.args : [],
+    };
   } catch {
-    return null;
+    return { name: null, args: [] };
   }
+}
+
+/**
+ * Expected ScVal arm for each positional argument of the escrow contract
+ * ABI: the escrow id is u64 everywhere, milestone indexes stay u32.
+ * Unknown functions are not checked.
+ */
+const ESCROW_ARG_ARMS: Record<string, readonly string[]> = {
+  get_contract: ['scvU64'],
+  deposit_funds: ['scvU64', 'scvI128'],
+  release_milestone: ['scvU64', 'scvU32'],
+  cancel_contract: ['scvU64'],
+};
+
+/** Reject simulated transactions whose contract args don't match the escrow ABI. */
+function assertEscrowAbiArgs(tx: any): void {
+  const { name, args } = invokeContractCall(tx);
+  const expected = name ? ESCROW_ARG_ARMS[name] : undefined;
+  if (!expected) return;
+  expected.forEach((arm, i) => {
+    const actual = args[i]?.type;
+    if (actual !== arm) {
+      throw new Error(
+        `fakeSoroban: ${name} argument ${i} must encode as ${arm}, got ${actual ?? 'missing'}`,
+      );
+    }
+  });
 }
 
 /** A minimal, valid SorobanTransactionData for assembled transactions. */
@@ -181,8 +216,9 @@ export function createFakeSoroban(script: FakeSorobanScript = {}): FakeSoroban {
 
     async simulateTransaction(tx: unknown) {
       calls.push('simulateTransaction');
-      const fn = functionNameOf(tx);
-      if (script.onSimulate) await script.onSimulate(fn);
+      assertEscrowAbiArgs(tx);
+      const { name: fn, args } = invokeContractCall(tx);
+      if (script.onSimulate) await script.onSimulate(fn, args);
       if (fn === 'get_contract') {
         if (!script.readRetval) {
           throw new Error(

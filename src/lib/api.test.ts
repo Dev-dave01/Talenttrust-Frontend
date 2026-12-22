@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { api, ApiError, getRevisions, parseRetryAfter, unwrapContract } from '@/lib/api';
 import { parseRevisionList } from '@/lib/schemas';
+import { api, apiWithMeta, ApiError, parseRetryAfter, unwrapContract } from '@/lib/api';
 
 describe('parseRetryAfter', () => {
   it('returns null for missing or invalid values', () => {
@@ -46,6 +47,18 @@ describe('api client hardening', () => {
   it('returns parsed data on success', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse({ ok: true })));
     await expect(api('/x')).resolves.toEqual({ ok: true });
+  });
+
+  it('forwards custom headers and returns the response ETag', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ ok: true }, 200, { ETag: '"v1"' }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(apiWithMeta('/x', { method: 'PATCH', headers: { 'If-Match': '"old"' } })).resolves.toEqual({
+      data: { ok: true },
+      etag: '"v1"',
+    });
+    expect(fetchMock.mock.calls[0][1]?.method).toBe('PATCH');
+    expect(new Headers(fetchMock.mock.calls[0][1]?.headers).get('if-match')).toBe('"old"');
   });
 
   it('maps a hung request to kind: timeout', async () => {

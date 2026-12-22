@@ -60,6 +60,21 @@ export function getEscrowContract(): Contract {
   return new Contract(CONTRACT_ADDRESS);
 }
 
+/**
+ * Encode an escrow id as the u64 ScVal the contract ABI expects.
+ * Accepts a non-negative safe integer or bigint.
+ */
+export function escrowIdScVal(id: number | bigint): xdr.ScVal {
+  if (typeof id === 'bigint') {
+    if (id < 0n) throw new RangeError('escrow id must be a non-negative integer');
+    return xdr.ScVal.scvU64(id);
+  }
+  if (typeof id === 'number' && Number.isSafeInteger(id) && id >= 0) {
+    return xdr.ScVal.scvU64(BigInt(id));
+  }
+  throw new TypeError('escrow id must be a non-negative safe integer or bigint');
+}
+
 // ── ScVal decoders ──────────────────────────────────────────────────────────
 
 export class EscrowDecodeError extends Error {
@@ -149,10 +164,9 @@ export function decodeEscrow(raw: xdr.ScVal, id: number): OnChainEscrow {
 // ── Read helper ─────────────────────────────────────────────────────────────
 
 export async function getContract(id: number): Promise<OnChainEscrow> {
+  const idScVal = escrowIdScVal(id);
   try {
-    const retval = await simulateRead('get_contract', [
-      nativeToScVal(id, { type: 'u32' }),
-    ]);
+    const retval = await simulateRead('get_contract', [idScVal]);
     return decodeEscrow(retval, id);
   } catch (err) {
     if (err instanceof EscrowDecodeError) throw err;
@@ -192,7 +206,7 @@ export async function buildDepositTx(
   const contract = getEscrowContract();
   const op = contract.call(
     'deposit_funds',
-    nativeToScVal(id, { type: 'u32' }),
+    escrowIdScVal(id),
     nativeToScVal(amountStroops, { type: 'i128' })
   );
   return buildTx(sourceAddress, op);
@@ -206,7 +220,7 @@ export async function buildReleaseTx(
   const contract = getEscrowContract();
   const op = contract.call(
     'release_milestone',
-    nativeToScVal(id, { type: 'u32' }),
+    escrowIdScVal(id),
     nativeToScVal(milestoneIndex, { type: 'u32' })
   );
   return buildTx(sourceAddress, op);
@@ -219,7 +233,35 @@ export async function buildCancelTx(
   const contract = getEscrowContract();
   const op = contract.call(
     'cancel_contract',
-    nativeToScVal(id, { type: 'u32' })
+    escrowIdScVal(id)
+  );
+  return buildTx(sourceAddress, op);
+}
+
+export async function buildIssueReputationTx(
+  id: number,
+  rating: number,
+  sourceAddress: string
+): Promise<BuiltTx> {
+  const contract = getEscrowContract();
+  const op = contract.call(
+    'issue_reputation',
+    nativeToScVal(id, { type: 'u64' }),
+    nativeToScVal(rating, { type: 'u32' })
+  );
+  return buildTx(sourceAddress, op);
+}
+
+export async function buildRateClientTx(
+  id: number,
+  rating: number,
+  sourceAddress: string
+): Promise<BuiltTx> {
+  const contract = getEscrowContract();
+  const op = contract.call(
+    'rate_client',
+    nativeToScVal(id, { type: 'u64' }),
+    nativeToScVal(rating, { type: 'u32' })
   );
   return buildTx(sourceAddress, op);
 }

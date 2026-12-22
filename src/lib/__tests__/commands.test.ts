@@ -187,11 +187,14 @@ describe('commands library', () => {
       store([
         { id: 'copy', title: 'Copy contract ID', category: 'Actions', actionType: 'copy-contract' },
         { id: 'docs', title: 'Open docs', category: 'Actions', actionType: 'open-docs' },
+        { id: 'light', title: 'Light theme', category: 'Actions', actionType: 'light' },
+        { id: 'dark', title: 'Dark theme', category: 'Actions', actionType: 'dark' },
+        { id: 'system', title: 'System theme', category: 'Actions', actionType: 'system' },
         { id: 'unknown', title: 'Unknown action', category: 'Actions', actionType: 'delete-everything' },
         { id: 'numeric', title: 'Numeric action', category: 'Actions', actionType: 1 },
       ]);
 
-      expect(getRecentCommands().map((item) => item.id)).toEqual(['copy', 'docs']);
+      expect(getRecentCommands().map((item) => item.id)).toEqual(['copy', 'docs', 'light', 'dark', 'system']);
     });
 
     it('removes duplicate ids, keeping the first occurrence', () => {
@@ -227,6 +230,15 @@ describe('commands library', () => {
       expect(
         isCommandItem({ id: 'action', title: 'Copy', category: 'Recent', actionType: 'copy-contract' }),
       ).toBe(true);
+      expect(
+        isCommandItem({ id: 'theme-light', title: 'Light', category: 'Recent', actionType: 'light' }),
+      ).toBe(true);
+      expect(
+        isCommandItem({ id: 'theme-dark', title: 'Dark', category: 'Recent', actionType: 'dark' }),
+      ).toBe(true);
+      expect(
+        isCommandItem({ id: 'theme-system', title: 'System', category: 'Recent', actionType: 'system' }),
+      ).toBe(true);
       expect(isCommandItem(null)).toBe(false);
       expect(isCommandItem('command')).toBe(false);
       expect(isCommandItem([])).toBe(false);
@@ -234,6 +246,60 @@ describe('commands library', () => {
       expect(isCommandItem({ ...validCommand, id: '' })).toBe(false);
       expect(isCommandItem({ ...validCommand, title: '  ' })).toBe(false);
       expect(isCommandItem({ ...validCommand, href: undefined })).toBe(true);
+    });
+  });
+
+  describe('static commands', () => {
+    it('includes status navigation command', () => {
+      const statusCmd = staticCommands.find((cmd) => cmd.id === 'nav-/status');
+      expect(statusCmd).toBeDefined();
+      expect(statusCmd?.title).toBe('System status');
+      expect(statusCmd?.href).toBe('/status');
+      expect(statusCmd?.category).toBe('Navigation');
+    });
+
+    it('includes theme action commands', () => {
+      const lightCmd = staticCommands.find((cmd) => cmd.id === 'action-theme-light');
+      const darkCmd = staticCommands.find((cmd) => cmd.id === 'action-theme-dark');
+      const systemCmd = staticCommands.find((cmd) => cmd.id === 'action-theme-system');
+
+      expect(lightCmd).toBeDefined();
+      expect(lightCmd?.title).toBe('Set theme to Light');
+      expect(lightCmd?.actionType).toBe('light');
+      expect(lightCmd?.category).toBe('Actions');
+
+      expect(darkCmd).toBeDefined();
+      expect(darkCmd?.title).toBe('Set theme to Dark');
+      expect(darkCmd?.actionType).toBe('dark');
+      expect(darkCmd?.category).toBe('Actions');
+
+      expect(systemCmd).toBeDefined();
+      expect(systemCmd?.title).toBe('Set theme to System');
+      expect(systemCmd?.actionType).toBe('system');
+      expect(systemCmd?.category).toBe('Actions');
+    });
+
+    it('searches for status command when querying "status"', () => {
+      const filtered = rankCommands('status', staticCommands);
+      const statusCmd = filtered.find((cmd) => cmd.id === 'nav-/status');
+      expect(statusCmd).toBeDefined();
+    });
+
+    it('searches for theme commands when querying "theme"', () => {
+      const filtered = rankCommands('theme', staticCommands);
+      const themeIds = filtered.map((cmd) => cmd.id).filter((id) => id.includes('theme'));
+      expect(themeIds.length).toBeGreaterThan(0);
+    });
+
+    it('searches for light/dark/system when querying each term', () => {
+      const lightFiltered = rankCommands('light', staticCommands);
+      expect(lightFiltered.some((cmd) => cmd.id === 'action-theme-light')).toBe(true);
+
+      const darkFiltered = rankCommands('dark', staticCommands);
+      expect(darkFiltered.some((cmd) => cmd.id === 'action-theme-dark')).toBe(true);
+
+      const systemFiltered = rankCommands('system', staticCommands);
+      expect(systemFiltered.some((cmd) => cmd.id.includes('system'))).toBe(true);
     });
   });
 });

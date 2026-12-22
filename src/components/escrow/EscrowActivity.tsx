@@ -5,17 +5,25 @@ import { site } from '@/lib/site';
 
 type Status = 'loading' | 'ready' | 'error';
 
+type EventSource = 'indexed' | 'live';
+
 interface TimelineItem {
   key: string;
   sentence: string;
   ledger: number;
   closedAt: string;
   txHash: string;
+  source: EventSource;
 }
 
 interface EscrowActivityProps {
   escrowId: number;
 }
+
+const SOURCE_LABELS: Record<EventSource, string> = {
+  indexed: 'Indexed',
+  live: 'Live',
+};
 
 function errorDetail(error: unknown): string {
   const status = (error as { response?: { status?: unknown } } | null)?.response?.status;
@@ -28,6 +36,7 @@ export function EscrowActivity({ escrowId }: EscrowActivityProps) {
   const [items, setItems] = useState<TimelineItem[]>([]);
   const [status, setStatus] = useState<Status>('loading');
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const mounted = useRef(false);
   const requestSeq = useRef(0);
 
@@ -37,29 +46,36 @@ export function EscrowActivity({ escrowId }: EscrowActivityProps) {
 
     if (!Number.isSafeInteger(escrowId) || escrowId <= 0) {
       setError('Invalid escrow ID.');
+      setNotice(null);
       setStatus('error');
       return;
     }
 
     setStatus('loading');
     setError(null);
+    setNotice(null);
 
     try {
       // The SDK-backed events module is loaded lazily to keep it out of the
       // initial bundle for the rest of the app.
-      const { fetchEscrowEvents, describeEvent } = await import('@/lib/stellar/events');
-      const events = await fetchEscrowEvents(escrowId);
+      const [{ loadEscrowHistory }, { describeEvent }] = await Promise.all([
+        import('@/lib/escrowHistory'),
+        import('@/lib/stellar/events'),
+      ]);
+      const result = await loadEscrowHistory(escrowId);
       if (!mounted.current || seq !== requestSeq.current) return;
 
       setItems(
-        events.map((event) => ({
+        result.events.map((event) => ({
           key: event.key,
           sentence: describeEvent(event),
           ledger: event.ledger,
           closedAt: event.closedAt,
           txHash: event.txHash,
+          source: event.source,
         })),
       );
+      setNotice(result.notice ?? null);
       setStatus('ready');
     } catch (err) {
       if (!mounted.current || seq !== requestSeq.current) return;
@@ -98,6 +114,12 @@ export function EscrowActivity({ escrowId }: EscrowActivityProps) {
         </div>
       )}
 
+      {status === 'ready' && notice && (
+        <p className="card muted activity-notice" role="status">
+          {notice}
+        </p>
+      )}
+
       {status === 'ready' && items.length === 0 && (
         <p className="card muted" role="status">
           No on-chain activity for this escrow yet.
@@ -115,6 +137,10 @@ export function EscrowActivity({ escrowId }: EscrowActivityProps) {
                 </time>
                 <span aria-hidden="true"> · </span>
                 <span className="mono">Ledger #{item.ledger}</span>
+                <span aria-hidden="true"> · </span>
+                <span className={`activity-source activity-source-${item.source}`}>
+                  {SOURCE_LABELS[item.source]}
+                </span>
                 <span aria-hidden="true"> · </span>
                 <a
                   href={`https://stellar.expert/explorer/${site.network}/tx/${item.txHash}`}

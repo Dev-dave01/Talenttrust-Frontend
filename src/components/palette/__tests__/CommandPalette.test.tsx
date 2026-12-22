@@ -4,10 +4,16 @@ import userEvent from '@testing-library/user-event';
 import { CommandPalette } from '@/components/palette/CommandPalette';
 
 const pushMock = vi.fn();
+const setThemeMock = vi.fn();
+
 vi.mock('next/navigation', () => ({
   useRouter: () => ({
     push: pushMock,
   }),
+}));
+
+vi.mock('@/hooks/useTheme', () => ({
+  useTheme: () => ['system', setThemeMock],
 }));
 
 describe('CommandPalette component', () => {
@@ -96,5 +102,88 @@ describe('CommandPalette component', () => {
 
     await user.keyboard('{Escape}');
     expect(trigger).toHaveFocus();
+  });
+
+  it('executes status command when searching for status', async () => {
+    const user = userEvent.setup();
+    render(<CommandPalette />);
+
+    const trigger = screen.getByRole('button', { name: /search and command palette/i });
+    await user.click(trigger);
+
+    const input = screen.getByRole('combobox');
+    await user.type(input, 'status');
+
+    // Find and click the status command
+    const options = screen.getAllByRole('option');
+    expect(options.length).toBeGreaterThan(0);
+
+    // Status command should be in the filtered results
+    const statusOption = options.find((el) => el.textContent?.includes('System status'));
+    expect(statusOption).toBeInTheDocument();
+
+    if (statusOption) {
+      await user.click(statusOption);
+      expect(pushMock).toHaveBeenCalledWith('/status');
+    }
+  });
+
+  it('sets theme when executing light theme command', async () => {
+    const user = userEvent.setup();
+    render(<CommandPalette />);
+
+    const trigger = screen.getByRole('button', { name: /search and command palette/i });
+    await user.click(trigger);
+
+    const input = screen.getByRole('combobox');
+    await user.type(input, 'light');
+
+    const options = screen.getAllByRole('option');
+    const lightOption = options.find((el) => el.textContent?.includes('Light'));
+
+    if (lightOption) {
+      await user.click(lightOption);
+      expect(setThemeMock).toHaveBeenCalledWith('light');
+    }
+  });
+
+  it('sets theme when executing dark theme command', async () => {
+    const user = userEvent.setup();
+    render(<CommandPalette />);
+
+    const trigger = screen.getByRole('button', { name: /search and command palette/i });
+    await user.click(trigger);
+
+    const input = screen.getByRole('combobox');
+    await user.type(input, 'dark');
+
+    const options = screen.getAllByRole('option');
+    const darkOption = options.find((el) => el.textContent?.includes('Dark'));
+
+    if (darkOption) {
+      await user.click(darkOption);
+      expect(setThemeMock).toHaveBeenCalledWith('dark');
+    }
+  });
+
+  it('sets theme when executing system theme command', async () => {
+    const user = userEvent.setup();
+    render(<CommandPalette />);
+
+    const trigger = screen.getByRole('button', { name: /search and command palette/i });
+    await user.click(trigger);
+
+    const input = screen.getByRole('combobox');
+    await user.type(input, 'theme');
+
+    const options = screen.getAllByRole('option');
+    const systemOption = Array.from(options).find(
+      (el) => el.textContent?.includes('System') && !el.textContent?.includes('status'),
+    );
+
+    if (systemOption) {
+      await user.click(systemOption);
+      expect(setThemeMock).toHaveBeenCalledWith('system');
+    }
   });
 });

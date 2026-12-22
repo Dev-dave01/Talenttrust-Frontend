@@ -44,4 +44,15 @@ describe('expectedPassphrase', () => {
     const { expectedPassphrase } = await import('./network');
     expect(expectedPassphrase()).toBe(TESTNET_PASSPHRASE);
   });
+
+  it('honours NEXT_PUBLIC_NETWORK_PASSPHRASE override', async () => {
+    const customPassphrase = 'Standalone Network ; February 2017';
+    vi.stubEnv('NEXT_PUBLIC_STELLAR_NETWORK', 'testnet');
+    vi.stubEnv('NEXT_PUBLIC_NETWORK_PASSPHRASE', customPassphrase);
+    vi.resetModules();
+    const { expectedPassphrase } = await import('./network');
+    const { stellarConfig } = await import('./config');
+    expect(expectedPassphrase()).toBe(customPassphrase);
+    expect(expectedPassphrase()).toBe(stellarConfig.passphrase);
+  });
 });

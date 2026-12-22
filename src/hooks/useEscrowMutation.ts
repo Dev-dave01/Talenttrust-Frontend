@@ -5,13 +5,24 @@ import { useSWRConfig } from 'swr';
 import { api, EscrowContract, unwrapContract } from '@/lib/api';
 import { contractKey, isContractsListKey, CONTRACTS_PREFIX } from '@/lib/swr';
 
-export type EscrowAction = 'create' | 'deposit' | 'release' | 'dispute' | 'cancel' | 'resolve' | 'reputation';
+export type EscrowAction = 'create' | 'deposit' | 'release' | 'dispute' | 'cancel' | 'resolve' | 'reputation' | 'withdraw';
+export type EscrowAction =
+  | 'create'
+  | 'edit'
+  | 'deposit'
+  | 'release'
+  | 'dispute'
+  | 'cancel'
+  | 'resolve'
+  | 'reputation';
 
 export interface EscrowRunOptions {
   /** Body sent to the POST endpoint (deposit amount, rating, etc.). */
   body?: unknown;
   /** Milestone index for the release action. */
   milestoneIndex?: number;
+  /** Conditional headers for edits guarded by an ETag. */
+  headers?: HeadersInit;
 }
 
 export interface EscrowActionResult {
@@ -25,6 +36,8 @@ function actionPath(id: number | 'new', action: EscrowAction, milestoneIndex?: n
   switch (action) {
     case 'create':
       return CONTRACTS_PREFIX;
+    case 'edit':
+      return `${CONTRACTS_PREFIX}/${id}`;
     case 'deposit':
       return `${CONTRACTS_PREFIX}/${id}/deposit`;
     case 'release':
@@ -37,6 +50,8 @@ function actionPath(id: number | 'new', action: EscrowAction, milestoneIndex?: n
       return `${CONTRACTS_PREFIX}/${id}/resolve`;
     case 'reputation':
       return `${CONTRACTS_PREFIX}/${id}/reputation`;
+    case 'withdraw':
+      return `${CONTRACTS_PREFIX}/${id}`;
   }
 }
 
@@ -67,16 +82,34 @@ export function useEscrowMutation() {
     [mutate],
   );
 
+  const sync = useCallback(
+    async (contract: EscrowContract) => {
+      await mutate(contractKey(contract.id), contract, { revalidate: false });
+      await patchLists(contract);
+    },
+    [mutate, patchLists],
+  );
+
   const run = useCallback(
     async (id: number | 'new', action: EscrowAction, options?: EscrowRunOptions): Promise<EscrowActionResult> => {
+      if (action === 'withdraw') {
+        const response = await api(actionPath(id, action), {
+          method: 'DELETE',
+        });
+        // Withdraw succeeds: remove from all list caches and clear detail key.
+        await mutate((key) => isContractsListKey(key), undefined, { revalidate: true });
+        // Clear the detail key for this escrow.
+        await mutate(contractKey(id), null, { revalidate: false });
+        return { response, contract: null };
+      }
       const response = await api(actionPath(id, action, options?.milestoneIndex), {
-        method: 'POST',
+        method: action === 'edit' ? 'PATCH' : 'POST',
         body: options?.body,
+        ...(options?.headers ? { headers: options.headers } : {}),
       });
       const contract = unwrapContract(response);
       if (contract) {
-        await mutate(contractKey(contract.id), contract, { revalidate: false });
-        await patchLists(contract);
+        await sync(contract);
       } else {
         // The endpoint did not return the updated contract (e.g. rate returns
         // a Reputation): refresh the lists so the card reflects server state.
@@ -84,8 +117,8 @@ export function useEscrowMutation() {
       }
       return { response, contract };
     },
-    [mutate, patchLists],
+    [mutate, sync],
   );
 
-  return { run };
+  return { run, sync };
 }

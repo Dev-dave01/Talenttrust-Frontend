@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { Suspense } from 'react';
 import { EscrowDashboard } from '@/components/EscrowDashboard';
+import { OnboardingChecklist } from '@/components/onboarding/OnboardingChecklist';
 import { site } from '@/lib/site';
 
 export const metadata: Metadata = { title: 'Escrows' };
@@ -21,6 +22,7 @@ export default function ContractsPage() {
       {/* useSearchParams needs a Suspense boundary for the static build */}
       <Suspense fallback={<div className="card muted">Loading escrows...</div>}>
         <EscrowDashboard />
+        <OnboardingChecklist />
       </Suspense>
     </div>
   );

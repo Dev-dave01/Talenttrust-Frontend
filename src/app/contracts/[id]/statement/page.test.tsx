@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { readFileSync } from 'node:fs';
-import type { EscrowContract } from '@/lib/api';
+import { ApiError, type EscrowContract } from '@/lib/api';
 
 const notFoundMock = vi.fn(() => {
   throw Object.assign(new Error('NEXT_NOT_FOUND'), { digest: 'NEXT_NOT_FOUND' });
@@ -43,7 +43,10 @@ beforeEach(() => {
   notFoundMock.mockClear();
   vi.restoreAllMocks();
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
 
 describe('StatementPage', () => {
   it('renders the ledger for a completed escrow', async () => {
@@ -79,15 +82,63 @@ describe('StatementPage', () => {
     expect(notFoundMock).toHaveBeenCalled();
   });
 
-  it('throws a clear error on a non-2xx response', async () => {
+  it('propagates a user-friendly ApiError on a non-2xx response', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(json({ error: 'boom' }, 500)));
-    await expect(renderPage('7')).rejects.toThrow(/Failed to load contract \(500\)/);
+    const error = await renderPage('7').catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ApiError);
+    expect((error as ApiError).kind).toBe('http');
+    expect((error as ApiError).status).toBe(500);
+    expect((error as ApiError).userMessage).toMatch(/API returned an error/i);
+    expect(notFoundMock).not.toHaveBeenCalled();
   });
 
-  it('calls notFound when the payload has no data', async () => {
+  it('raises a schema error when the payload has no contract data', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(json({})));
-    await expect(renderPage('7')).rejects.toThrow();
-    expect(notFoundMock).toHaveBeenCalled();
+    const error = await renderPage('7').catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ApiError);
+    expect((error as ApiError).kind).toBe('schema');
+    expect((error as ApiError).message).toMatch(/data\.id/);
+    expect(notFoundMock).not.toHaveBeenCalled();
+  });
+
+  it('raises a schema error and never renders amounts for a malformed payload', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        json({
+          data: {
+            ...contract(),
+            milestones: [{ index: 0, title: 'Design', amount: 'lots', released: true }],
+          },
+        }),
+      ),
+    );
+    const error = await renderPage('7').catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ApiError);
+    expect((error as ApiError).kind).toBe('schema');
+    expect((error as ApiError).message).toMatch(/data\.milestones\[0\]\.amount/);
+    expect(notFoundMock).not.toHaveBeenCalled();
+  });
+
+  it('surfaces a timeout ApiError when the API never responds', async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        (_input: unknown, init?: RequestInit) =>
+          new Promise<Response>((_resolve, reject) => {
+            init?.signal?.addEventListener('abort', () =>
+              reject(new DOMException('The operation was aborted', 'AbortError')),
+            );
+          }),
+      ),
+    );
+    const pending = renderPage('7').catch((e: unknown) => e);
+    await vi.advanceTimersByTimeAsync(60_000);
+    const error = await pending;
+    expect(error).toBeInstanceOf(ApiError);
+    expect((error as ApiError).kind).toBe('timeout');
+    expect(notFoundMock).not.toHaveBeenCalled();
   });
 
   it('shows In progress for a funded escrow', async () => {
@@ -104,12 +155,6 @@ describe('StatementPage', () => {
     expect(screen.getByRole('button', { name: 'Download JSON' })).toBeEnabled();
   });
 
-  it('shows invalid arithmetic without misleading NaN or Infinity values', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, status: 200, json: async () => ({ data: contract({ milestones: [{ index: 0, title: 'Design', amount: NaN, released: true }] }) }) }));
-    await renderPage('7');
-    expect(screen.getByRole('alert')).toHaveTextContent('One or more amounts are invalid');
-    expect(screen.getByRole('alert')).not.toHaveTextContent('NaN');
-  });
 
   it('uses existing print rules to hide the toolbar and both downloads', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(json({ data: contract() })));

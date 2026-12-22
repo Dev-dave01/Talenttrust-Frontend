@@ -145,39 +145,59 @@ describe('cancel flow', () => {
   });
 
   it('opens cancel dialog with refund info', async () => {
-    render(<OnChainEscrowActions id={1} />);
+    render(
+      <ConfirmProvider>
+        <OnChainEscrowActions id={1} />
+      </ConfirmProvider>
+    );
     await waitFor(() => screen.getByRole('button', { name: /cancel contract/i }));
     fireEvent.click(screen.getByRole('button', { name: /cancel contract/i }));
-    expect(screen.getByRole('alertdialog')).toBeInTheDocument();
+    // ConfirmDialog uses a native <dialog> with role="dialog"
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: /cancel contract/i })).toBeInTheDocument();
+    // Refund amount should be shown
+    expect(screen.getByText(/will be refunded/)).toBeInTheDocument();
   });
 
   it('closes dialog on Go back', async () => {
-    render(<OnChainEscrowActions id={1} />);
+    render(
+      <ConfirmProvider>
+        <OnChainEscrowActions id={1} />
+      </ConfirmProvider>
+    );
     await waitFor(() => screen.getByRole('button', { name: /cancel contract/i }));
     fireEvent.click(screen.getByRole('button', { name: /cancel contract/i }));
     fireEvent.click(screen.getByRole('button', { name: /go back/i }));
-    await waitFor(() =>
-      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
-    );
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
 
   it('closes dialog on Escape', async () => {
-    render(<OnChainEscrowActions id={1} />);
+    render(
+      <ConfirmProvider>
+        <OnChainEscrowActions id={1} />
+      </ConfirmProvider>
+    );
     await waitFor(() => screen.getByRole('button', { name: /cancel contract/i }));
     fireEvent.click(screen.getByRole('button', { name: /cancel contract/i }));
     fireEvent.keyDown(window, { key: 'Escape' });
-    await waitFor(() =>
-      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
-    );
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
 
-  it('submits cancel on Confirm cancel', async () => {
-    render(<OnChainEscrowActions id={1} />);
+  it('submits cancel on Confirm cancel and returns focus to cancel button', async () => {
+    render(
+      <ConfirmProvider>
+        <OnChainEscrowActions id={1} />
+      </ConfirmProvider>
+    );
     await waitFor(() => screen.getByRole('button', { name: /cancel contract/i }));
     fireEvent.click(screen.getByRole('button', { name: /cancel contract/i }));
+    // Track focused element before confirming
+    const trigger = screen.getByRole('button', { name: /cancel contract/i });
+    const initiallyFocused = document.activeElement;
     fireEvent.click(screen.getByRole('button', { name: /confirm cancel/i }));
     await waitFor(() => expect(submitLib.simulateSignSubmit).toHaveBeenCalled());
+    // Focus should return to the cancel button after the dialog closes
+    expect(document.activeElement).toBe(trigger);
   });
 });
 

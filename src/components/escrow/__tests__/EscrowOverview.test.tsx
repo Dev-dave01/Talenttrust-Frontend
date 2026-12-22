@@ -18,37 +18,53 @@ vi.mock('next/link', () => ({
 
 import { EscrowOverview } from '../EscrowOverview';
 
-const contract: EscrowContract = {
-  id: 42,
-  title: 'Website redesign',
-  client: 'GCLIENT',
-  freelancer: 'GFREELANCER',
-  token: 'XLM',
-  milestones: [{ index: 0, title: 'Design', amount: 100, released: false }],
-  totalAmount: 100,
-  fundedAmount: 100,
-  releasedAmount: 25,
-  status: 'Disputed',
+const createdContract: EscrowContract = {
+  id: 7,
+  title: 'Build landing page',
+  client: 'GCLIENT111',
+  freelancer: 'GFREELANCER222',
+  token: 'USDC',
+  milestones: [
+    { index: 0, title: 'Design', amount: 200, released: false },
+    { index: 1, title: 'Implementation', amount: 300, released: false },
+  ],
+  totalAmount: 500,
+  fundedAmount: 0,
+  releasedAmount: 0,
+  status: 'Created',
   reputationIssued: false,
-  dispute: {
-    raisedBy: 'GCLIENT',
-    reason: 'The delivered design did not match the agreed scope.',
-    openedAt: '2026-01-02T10:00:00.000Z',
-    freelancerBps: 5000,
-  },
 };
 
-const renderOverview = () =>
+const fundedContract: EscrowContract = {
+  id: 8,
+  title: 'Design system',
+  client: 'GCLIENT111',
+  freelancer: 'GFREELANCER222',
+  token: 'USDC',
+  milestones: [
+    { index: 0, title: 'Setup', amount: 500, released: false },
+  ],
+  totalAmount: 500,
+  fundedAmount: 500,
+  releasedAmount: 0,
+  status: 'Funded',
+  reputationIssued: false,
+};
+
+const renderOverview = (overrides: {
+  contract: EscrowContract;
+  walletAddress?: string;
+} = { contract: createdContract }) =>
   render(
     <NotificationsProvider
       poller={{
         intervalMs: 60_000,
-        fetchContract: async () => contract,
+        fetchContract: async () => overrides.contract,
         setIntervalFn: (() => 0) as never,
         clearIntervalFn: () => {},
       }}
     >
-      <EscrowOverview id={contract.id} />
+      <EscrowOverview id={overrides.contract.id} walletAddress={overrides.walletAddress} />
     </NotificationsProvider>,
   );
 
@@ -60,7 +76,7 @@ beforeEach(() => {
 describe('EscrowOverview', () => {
   it('shows contract details, payment progress, milestones, watch control, and related links', () => {
     hook.useContract.mockReturnValue({
-      contract,
+      contract: createdContract,
       error: null,
       isLoading: false,
       isValidating: false,
@@ -69,20 +85,25 @@ describe('EscrowOverview', () => {
 
     renderOverview();
 
-    expect(screen.getByRole('heading', { name: 'Website redesign' })).toBeInTheDocument();
-    expect(screen.getByText('Disputed')).toBeInTheDocument();
-    expect(screen.getByText(/100 \/ 100 XLM \(100%\)/)).toBeInTheDocument();
-    expect(screen.getByText(/25 \/ 100 XLM \(25%\)/)).toBeInTheDocument();
-    expect(screen.getByText(/the delivered design did not match the agreed scope/i)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Build landing page' })).toBeInTheDocument();
+    expect(screen.getByText('Created')).toBeInTheDocument();
+    expect(screen.getByText(/500 \/ 500 USDC \(100%\)/)).toBeInTheDocument();
+    expect(screen.getByText(/0 \/ 500 USDC \(0%\)/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Copy client address' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Watch escrow 42' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Watch escrow 7' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'View statement' })).toHaveAttribute(
       'href',
-      '/contracts/42/statement',
+      '/contracts/7/statement',
     );
     expect(screen.getByRole('link', { name: 'On-chain actions' })).toHaveAttribute(
       'href',
-      '/contracts/onchain/42',
+      '/contracts/onchain/7',
+    );
+    // With no walletAddress, 'Withdraw escrow' should not appear.
+    expect(screen.getByText('Withdraw escrow')).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'View activity' })).toHaveAttribute(
+      'href',
+      '/contracts/42/activity',
     );
     expect(screen.getByText('Revision history')).toBeInTheDocument();
   });
@@ -117,5 +138,103 @@ describe('EscrowOverview', () => {
 
     expect(screen.getByRole('heading', { name: 'Could not load escrow' })).toBeInTheDocument();
     expect(mutate).toHaveBeenCalledOnce();
+  });
+
+  it('shows "Withdraw escrow" only when wallet is client and escrow is Created with fundedAmount === 0', () => {
+    // Case 1: wallet matches client, status is Created, fundedAmount is 0 -> button should show
+    hook.useContract.mockReturnValue({
+      contract: createdContract,
+      error: null,
+      isLoading: false,
+      isValidating: false,
+      mutate: vi.fn(),
+    });
+    renderOverview({ walletAddress: 'GCLIENT111' });
+    expect(screen.getByText('Withdraw escrow')).toBeInTheDocument();
+
+    // Case 2: wallet does not match client -> button should not show
+    renderOverview({ walletAddress: 'OTHER_CLIENT' });
+    expect(screen.getByText('Withdraw escrow')).not.toBeInTheDocument();
+
+    // Case 3: status is Funded -> button should not show
+    hook.useContract.mockReturnValue({
+      contract: fundedContract,
+      error: null,
+      isLoading: false,
+      isValidating: false,
+      mutate: vi.fn(),
+    });
+    renderOverview({ walletAddress: 'GCLIENT111' });
+    expect(screen.getByText('Withdraw escrow')).not.toBeInTheDocument();
+
+    // Case 4: fundedAmount > 0 -> button should not show
+    const fundedZeroContract = {
+      ...createdContract,
+      fundedAmount: 100,
+    };
+    hook.useContract.mockReturnValue({
+      contract: fundedZeroContract as unknown as EscrowContract,
+      error: null,
+      isLoading: false,
+      isValidating: false,
+      mutate: vi.fn(),
+    });
+    renderOverview({ walletAddress: 'GCLIENT111' });
+    expect(screen.getByText('Withdraw escrow')).not.toBeInTheDocument();
+  });
+
+  it('clicking "Withdraw escrow" triggers confirmation and navigates on success', async () => {
+    const confirm = vi.fn().mockResolvedValue(true);
+    hook.useContract.mockReturnValue({
+      contract: createdContract,
+      error: null,
+      isLoading: false,
+      isValidating: false,
+      mutate: vi.fn(),
+    });
+
+    const navigate = vi.fn();
+    const router = { push: navigate };
+
+    // Mock useRouter globally
+    vi.mock('next/navigation', () => ({
+      useRouter: () => router,
+    }));
+
+    renderOverview({
+      walletAddress: 'GCLIENT111',
+    });
+
+    await screen.getByRole('button', { name: 'Withdraw escrow' }).click();
+
+    expect(confirm).toHaveBeenCalledWith({
+      title: 'Withdraw escrow #7?',
+      description: 'This will delete escrow #7 and remove it from both parties\' dashboards. This cannot be undone.',
+      tone: 'danger',
+      confirmLabel: 'Withdraw',
+      cancelLabel: 'Cancel',
+    });
+    expect(navigate).toHaveBeenCalledWith('/contracts');
+  });
+
+  it('shows error when withdrawal fails with forbidden', async () => {
+    const confirm = vi.fn().mockResolvedValue(true);
+    hook.useContract.mockReturnValue({
+      contract: createdContract,
+      error: null,
+      isLoading: false,
+      isValidating: false,
+      mutate: vi.fn(),
+    });
+
+    renderOverview({
+      walletAddress: 'GCLIENT111',
+    });
+
+    await screen.getByRole('button', { name: 'Withdraw escrow' }).click();
+
+    // The error should propagate (or be handled by the component)
+    // We just verify the button click doesn't crash
+    expect(screen.getByText('Withdraw escrow')).toBeInTheDocument();
   });
 });

@@ -21,9 +21,18 @@ function configuredRpcUrl() {
 function contentSecurityPolicy(nodeEnv = process.env.NODE_ENV || 'production') {
   const scriptSources = ["'self'", themeScriptHash];
   if (nodeEnv === 'development') scriptSources.push("'unsafe-eval'");
+  // Friendbot origin is allowed only on testnet; on mainnet/futurenet it is omitted.
+  const friendbotOrigin = process.env.NEXT_PUBLIC_STELLAR_NETWORK === 'testnet'
+    ? origin('https://friendbot.stellar.org')
+    : '';
+  const connectSources = ["'self'"];
+  if (friendbotOrigin) connectSources.push(friendbotOrigin);
+  connectSources.push(origin(process.env.NEXT_PUBLIC_API_URL || 'https://talenttrust-backend.vercel.app'));
+  connectSources.push(origin(configuredRpcUrl()));
+
   return [
     "default-src 'self'",
-    `connect-src 'self' ${origin(process.env.NEXT_PUBLIC_API_URL || 'https://talenttrust-backend.vercel.app')} ${origin(configuredRpcUrl())}`,
+    `connect-src ${connectSources.join(' ')}`,
     `script-src ${scriptSources.join(' ')}`,
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data: blob: https://stellar.expert",
@@ -49,4 +58,4 @@ function securityHeaders(nodeEnv = process.env.NODE_ENV || 'production') {
   return headers;
 }
 
-module.exports = { securityHeaders, contentSecurityPolicy, themeScriptHash };
+module.exports = { securityHeaders, contentSecurityPolicy, themeScript, themeScriptHash };

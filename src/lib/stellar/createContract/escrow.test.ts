@@ -14,11 +14,11 @@ import {
   nativeToScVal,
   xdr,
   scValToNative,
-  Address,
-  Networks,
   TransactionBuilder,
 } from '@stellar/stellar-sdk';
 import { site } from '@/lib/site';
+import { stellarConfig } from '@/lib/stellar/config';
+import { TX_TIMEOUT_SECONDS } from '@/lib/stellar/escrow';
 
 // ── Mock the RPC server ────────────────────────────────────────────────────
 const { mockGetAccount } = vi.hoisted(() => ({ mockGetAccount: vi.fn() }));
@@ -26,7 +26,7 @@ vi.mock('./rpcServer', () => ({
   getRpcServer: () => ({ getAccount: mockGetAccount }),
 }));
 
-import { buildCreateContractTx, TESTNET_PASSPHRASE } from './escrow';
+import { buildCreateContractTx } from './escrow';
 
 // A stub Stellar account at sequence 0
 function makeAccount(address: string) {
@@ -84,19 +84,26 @@ describe('buildCreateContractTx', () => {
       nativeToScVal([100_000_000n, 200_000_000n], { type: ['i128', 'i128'] }).toXDR('base64'),
     );
 
-    // The transaction round-trips through XDR on testnet.
-    expect(() => TransactionBuilder.fromXDR(tx.toXDR(), TESTNET_PASSPHRASE)).not.toThrow();
+    // The transaction round-trips through XDR on the configured network.
+    expect(() => TransactionBuilder.fromXDR(tx.toXDR(), stellarConfig.passphrase)).not.toThrow();
   });
 
-  it('uses the testnet network passphrase', async () => {
+  it('uses the configured network passphrase and shared timeout', async () => {
     const tx = await buildCreateContractTx({
       client: CLIENT,
       freelancer: FREELANCER,
       token: TOKEN,
       amounts: [10_000_000n],
     });
-    // Verify the tx can be roundtripped with the testnet passphrase
-    expect(() => TransactionBuilder.fromXDR(tx.toXDR(), TESTNET_PASSPHRASE)).not.toThrow();
-    expect(TESTNET_PASSPHRASE).toBe(Networks.TESTNET);
+
+    expect(tx.networkPassphrase).toBe(stellarConfig.passphrase);
+    expect(() => TransactionBuilder.fromXDR(tx.toXDR(), stellarConfig.passphrase)).not.toThrow();
+
+    const timebounds = tx.timeBounds;
+    expect(timebounds).toBeDefined();
+    const minTime = Number(timebounds!.minTime);
+    const maxTime = Number(timebounds!.maxTime);
+    expect(minTime).toBe(0);
+    expect(maxTime - minTime).toBe(TX_TIMEOUT_SECONDS);
   });
 });

@@ -102,6 +102,11 @@ describe('useEscrowMutation', () => {
         body: { rating: 5 },
         expectedPath: `${CONTRACTS_PREFIX}/42/reputation`,
       },
+      {
+        action: 'withdraw',
+        id: 42,
+        expectedPath: `${CONTRACTS_PREFIX}/42`,
+      },
     ];
 
     it.each(cases)(
@@ -337,6 +342,142 @@ describe('useEscrowMutation', () => {
       ).rejects.toBe(apiError);
 
       expect(result.current.listData).toEqual({ data: [existing] });
+    });
+  });
+
+  describe('withdraw action', () => {
+    it('issues DELETE and removes the escrow from cached lists and clears detail key', async () => {
+      const original = makeContract({ id: 7, status: 'Created', fundedAmount: 0 });
+      const other = makeContract({ id: 8, title: 'Audit smart contract' });
+
+      apiMock.mockResolvedValueOnce({});
+
+      const cache: Cache<any> = new Map();
+      const allListKey = contractsListKey();
+      const filteredListKey = contractsListKey({ status: 'Created' });
+
+      const noFetchOpts = {
+        revalidateOnMount: false,
+        revalidateIfStale: false,
+        revalidateOnFocus: false,
+        revalidateOnReconnect: false,
+      };
+
+      const { result } = renderHook(
+        () => {
+          const mutation = useEscrowMutation();
+          const swr = useSWRConfig();
+          const detail = useSWR<EscrowContract>(contractKey(7), null, noFetchOpts);
+          const allList = useSWR<{ data: EscrowContract[] }>(allListKey, null, noFetchOpts);
+          const filteredList = useSWR<{ data: EscrowContract[] }>(filteredListKey, null, noFetchOpts);
+          return {
+            mutation,
+            swr,
+            detailData: detail.data,
+            allListData: allList.data,
+            filteredListData: filteredList.data,
+          };
+        },
+        { wrapper: createWrapper(cache) },
+      );
+
+      // Seed existing list caches before running the mutation.
+      await act(async () => {
+        await result.current.swr.mutate(allListKey, { data: [original, other] }, { revalidate: false });
+        await result.current.swr.mutate(filteredListKey, { data: [original] }, { revalidate: false });
+      });
+
+      const outcome = await act(async () =>
+        result.current.mutation.run(7, 'withdraw'),
+      );
+
+      expect(outcome).toEqual({ response: {}, contract: null });
+      expect(result.current.detailData).toBeNull();
+      expect(result.current.allListData).toEqual({ data: [] });
+      expect(result.current.filteredListData).toEqual({ data: [] });
+      // Only the DELETE mutation should have been called.
+      expect(apiMock).toHaveBeenCalledTimes(1);
+      expect(apiMock).toHaveBeenCalledWith(`${CONTRACTS_PREFIX}/7`, {
+        method: 'DELETE',
+      });
+    });
+
+    it('propagates API errors without modifying caches', async () => {
+      const apiError = new ApiError({
+        kind: 'http',
+        status: 403,
+        code: 'forbidden',
+        message: 'Forbidden',
+      });
+
+      apiMock.mockRejectedValueOnce(apiError);
+
+      const cache: Cache<any> = new Map();
+      const listKey = contractsListKey();
+
+      const noFetchOpts = {
+        revalidateOnMount: false,
+        revalidateIfStale: false,
+        revalidateOnFocus: false,
+        revalidateOnReconnect: false,
+      };
+
+      const { result } = renderHook(
+        () => {
+          const mutation = useEscrowMutation();
+          const swr = useSWRConfig();
+          const list = useSWR<{ data: EscrowContract[] }>(listKey, null, noFetchOpts);
+          return { mutation, swr, listData: list.data };
+        },
+        { wrapper: createWrapper(cache) },
+      );
+
+      await expect(
+        act(async () => {
+          await result.current.mutation.run(5, 'withdraw');
+        }),
+      ).rejects.toBe(apiError);
+
+      expect(result.current.listData).toEqual({ data: [] });
+    });
+
+    it('propagates contract_locked error without modifying caches', async () => {
+      const apiError = new ApiError({
+        kind: 'http',
+        status: 409,
+        code: 'contract_locked',
+        message: 'Contract is locked',
+      });
+
+      apiMock.mockRejectedValueOnce(apiError);
+
+      const cache: Cache<any> = new Map();
+      const listKey = contractsListKey();
+
+      const noFetchOpts = {
+        revalidateOnMount: false,
+        revalidateIfStale: false,
+        revalidateOnFocus: false,
+        revalidateOnReconnect: false,
+      };
+
+      const { result } = renderHook(
+        () => {
+          const mutation = useEscrowMutation();
+          const swr = useSWRConfig();
+          const list = useSWR<{ data: EscrowContract[] }>(listKey, null, noFetchOpts);
+          return { mutation, swr, listData: list.data };
+        },
+        { wrapper: createWrapper(cache) },
+      );
+
+      await expect(
+        act(async () => {
+          await result.current.mutation.run(5, 'withdraw');
+        }),
+      ).rejects.toBe(apiError);
+
+      expect(result.current.listData).toEqual({ data: [] });
     });
   });
 });

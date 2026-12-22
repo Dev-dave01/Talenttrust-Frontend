@@ -8,6 +8,7 @@ import type {
   RevisionMilestone,
   Stats,
 } from './api';
+import type { ActivityEvent } from './stellar/events';
 
 export type ParseOk<T> = { ok: true; data: T };
 export type ParseErr = { ok: false; path: string; message: string };
@@ -77,10 +78,12 @@ function parseDispute(raw: unknown, path: string): ParseResult<Dispute | null | 
   const reason = str(raw.reason, `${path}.reason`);
   if (!reason.ok) return reason;
   const dispute: Dispute = { raisedBy: raisedBy.data, reason: reason.data };
-  if (raw.openedAt !== undefined) {
+  if (raw.openedAt !== undefined && raw.openedAt !== null) {
     const o = str(raw.openedAt, `${path}.openedAt`);
     if (!o.ok) return o;
     dispute.openedAt = o.data;
+  } else if (raw.openedAt === null) {
+    dispute.openedAt = null;
   }
   if (raw.resolvedAt !== undefined && raw.resolvedAt !== null) {
     const r = str(raw.resolvedAt, `${path}.resolvedAt`);
@@ -155,10 +158,12 @@ export function parseContract(raw: unknown, path = 'data'): ParseResult<EscrowCo
   if (dispute.data !== undefined) out.dispute = dispute.data;
 
   for (const key of ['disputeOpenedAt', 'disputedAt', 'createdAt', 'updatedAt'] as const) {
-    if (raw[key] !== undefined) {
+    if (raw[key] !== undefined && raw[key] !== null) {
       const s = str(raw[key], `${path}.${key}`);
       if (!s.ok) return s;
       out[key] = s.data;
+    } else if (raw[key] === null) {
+      out[key] = null;
     }
   }
   return { ok: true, data: out };
@@ -329,4 +334,132 @@ export function parseStats(raw: unknown, path = 'data'): ParseResult<Stats> {
 export function unwrapData(raw: unknown): unknown {
   if (isRecord(raw) && 'data' in raw) return raw.data;
   return raw;
+}
+
+const ACTIVITY_TYPES = new Set<ActivityEvent['type']>([
+  'created',
+  'funded',
+  'milestone_released',
+  'dispute_opened',
+  'dispute_resolved',
+  'reputation_issued',
+  'cancelled',
+]);
+
+function optionalStr(v: unknown, path: string): ParseResult<string | undefined> {
+  if (v === undefined || v === null) return { ok: true, data: undefined };
+  return str(v, path);
+}
+
+function optionalNumber(v: unknown, path: string): ParseResult<number | undefined> {
+  if (v === undefined || v === null) return { ok: true, data: undefined };
+  return finiteNumber(v, path);
+}
+
+/**
+ * Parse a single backend-indexed history entry into the same `ActivityEvent`
+ * shape produced by `fetchEscrowEvents`, so `describeEvent` works unchanged.
+ */
+export function parseHistoryEntry(
+  raw: unknown,
+  path = 'history',
+): ParseResult<ActivityEvent> {
+  if (!isRecord(raw)) return fail(path, 'expected object');
+
+  if (typeof raw.type !== 'string' || !ACTIVITY_TYPES.has(raw.type as ActivityEvent['type'])) {
+    return fail(`${path}.type`, `expected known activity type, got ${String(raw.type)}`);
+  }
+  const type = raw.type as ActivityEvent['type'];
+
+  const escrowId = finiteNumber(raw.escrowId, `${path}.escrowId`);
+  if (!escrowId.ok) return escrowId;
+
+  const txHash = str(raw.txHash, `${path}.txHash`);
+  if (!txHash.ok) return txHash;
+
+  const ledger = finiteNumber(raw.ledger, `${path}.ledger`);
+  if (!ledger.ok) return ledger;
+
+  const closedAt = str(raw.closedAt, `${path}.closedAt`);
+  if (!closedAt.ok) return closedAt;
+
+  const event: ActivityEvent = {
+    type,
+    escrowId: escrowId.data,
+    txHash: txHash.data,
+    ledger: ledger.data,
+    closedAt: closedAt.data,
+  };
+
+  const eventKey = optionalStr(raw.eventKey ?? raw.id, `${path}.eventKey`);
+  if (!eventKey.ok) return eventKey;
+  if (eventKey.data !== undefined) event.eventKey = eventKey.data;
+
+  const pagingToken = optionalStr(raw.pagingToken, `${path}.pagingToken`);
+  if (!pagingToken.ok) return pagingToken;
+  if (pagingToken.data !== undefined) event.pagingToken = pagingToken.data;
+
+  const amount = optionalNumber(raw.amount, `${path}.amount`);
+  if (!amount.ok) return amount;
+  if (amount.data !== undefined) event.amount = amount.data;
+
+  const milestoneIndex = optionalNumber(raw.milestoneIndex, `${path}.milestoneIndex`);
+  if (!milestoneIndex.ok) return milestoneIndex;
+  if (milestoneIndex.data !== undefined) event.milestoneIndex = milestoneIndex.data;
+
+  const rating = optionalNumber(raw.rating, `${path}.rating`);
+  if (!rating.ok) return rating;
+  if (rating.data !== undefined) event.rating = rating.data;
+
+  const address = optionalStr(raw.address, `${path}.address`);
+  if (!address.ok) return address;
+  if (address.data !== undefined) event.address = address.data;
+
+  const raisedBy = optionalStr(raw.raisedBy, `${path}.raisedBy`);
+  if (!raisedBy.ok) return raisedBy;
+  if (raisedBy.data !== undefined) event.raisedBy = raisedBy.data;
+
+  const reason = optionalStr(raw.reason, `${path}.reason`);
+  if (!reason.ok) return reason;
+  if (reason.data !== undefined) event.reason = reason.data;
+
+  const freelancerBps = optionalNumber(raw.freelancerBps, `${path}.freelancerBps`);
+  if (!freelancerBps.ok) return freelancerBps;
+  if (freelancerBps.data !== undefined) event.freelancerBps = freelancerBps.data;
+
+  return { ok: true, data: event };
+}
+
+/**
+ * Parse a backend history response. Accepts either a bare array or an object
+ * with an `entries`/`events`/`items` array (optionally wrapped in `data`).
+ */
+export function parseHistory(raw: unknown, path = 'data'): ParseResult<ActivityEvent[]> {
+  const unwrapped = unwrapData(raw);
+  let list: unknown;
+  if (Array.isArray(unwrapped)) {
+    list = unwrapped;
+  } else if (isRecord(unwrapped)) {
+    list = unwrapped.entries ?? unwrapped.events ?? unwrapped.items;
+  }
+  if (!Array.isArray(list)) return fail(path, 'expected array of history entries');
+
+  const out: ActivityEvent[] = [];
+  for (let i = 0; i < list.length; i++) {
+    const e = parseHistoryEntry(list[i], `${path}[${i}]`);
+    if (!e.ok) return e;
+    out.push(e.data);
+  }
+  return { ok: true, data: out };
+}
+
+export function parseMilestoneList(raw: unknown, path = 'data'): ParseResult<Milestone[]> {
+  if (!Array.isArray(raw)) return fail(path, 'expected array');
+  const list: Milestone[] = [];
+  for (let i = 0; i < raw.length; i++) {
+    const m = parseMilestone(raw[i], `${path}[${i}]`);
+    if (!m.ok) return m;
+    list.push(m.data);
+  }
+  return { ok: true, data: list };
 }

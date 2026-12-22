@@ -1,8 +1,12 @@
 # Security headers
 
-TalentTrust sends the following headers for every route. The policy is built
-in `src/lib/securityHeaders.ts` and wired into `next.config.js` through the
-CommonJS-compatible `security-headers.cjs` adapter.
+TalentTrust sends the following headers for every route. The single source of
+truth lives in `security-headers.cjs`, which defines the inline `themeScript`,
+computes its SHA-256 CSP hash (`themeScriptHash`), and builds the header list.
+`next.config.js` imports `security-headers.cjs` directly, and
+`src/lib/securityHeaders.ts` re-exports `themeScript`, `THEME_SCRIPT_HASH`,
+`contentSecurityPolicy`, and `securityHeaders` for `src/app/layout.tsx` and the
+test suite.
 
 ## Content Security Policy
 
@@ -21,9 +25,8 @@ not. The inline theme script is allowed by its hash, not by `unsafe-inline`.
 
 The API origin comes from `NEXT_PUBLIC_API_URL`, and the RPC origin comes from
 `NEXT_PUBLIC_STELLAR_RPC_URL` (or the network-specific default). To add a new
-browser origin, update the corresponding directive in
-`src/lib/securityHeaders.ts` and its CommonJS adapter, then add a regression
-assertion to `src/lib/__tests__/securityHeaders.test.ts`.
+browser origin, update the corresponding directive in `security-headers.cjs`,
+then add a regression assertion to `src/lib/__tests__/securityHeaders.test.ts`.
 
 ## Other headers
 

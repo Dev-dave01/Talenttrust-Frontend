@@ -17,6 +17,7 @@ Reference documentation for components, hooks, library modules, and guides in `s
 | [MilestoneBuilder.md](./components/MilestoneBuilder.md) | `src/components/MilestoneBuilder.tsx`, `src/components/milestones/MilestoneTimeline.tsx` | Structured milestone form builder and escrow card milestone timeline |
 | [NotFound.md](./components/NotFound.md) | `src/app/not-found.tsx` | App Router 404 fallback page |
 | [NotificationBell.md](./components/NotificationBell.md) | `src/components/NotificationBell.tsx`, `src/components/NotificationsProvider.tsx`, `src/components/WatchToggle.tsx` | Watchlist notification bell popover, unread badge, and `NotificationsProvider` context |
+| [OnChainEscrowActions.md](./components/OnChainEscrowActions.md) | `src/components/onchain/OnChainEscrowActions.tsx`, `src/lib/stellar/escrow.ts`, `src/lib/stellar/submit.ts`, `src/lib/stellar/transaction.ts` | On-chain escrow actions, guard rules, tx status stages, error mapping, and `fakeSoroban` test pattern |
 | [ReputationLookup.md](./components/ReputationLookup.md) | `src/components/ReputationLookup.tsx`, `src/components/reputation/StarRating.tsx` | On-chain and API freelancer reputation lookup and 1–5 star rating widget |
 | [Toast.md](./components/Toast.md) | `src/components/toast/ToastProvider.tsx` | Toast notification provider, `useToast`, and `useOptionalToast` |
 | [WalletButton.md](./components/WalletButton.md) | `src/components/wallet/WalletButton.tsx`, `src/components/wallet/NetworkGuard.tsx` | Header Freighter wallet menu button and wrong-network banner |

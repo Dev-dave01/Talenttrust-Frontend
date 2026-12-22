@@ -225,6 +225,28 @@ describe('on-chain actions flow (fake RPC + fake Freighter)', () => {
     15_000
   );
 
+  it('release: encodes the escrow id as u64 and the milestone index as u32', async () => {
+    let releaseArgs: { type: string; value: unknown }[] | null = null;
+    fake.script.onSimulate = (fn, args) => {
+      if (fn === 'release_milestone') {
+        releaseArgs = args.map((a) => ({ type: a.type, value: a.value }));
+      }
+      return Promise.resolve();
+    };
+
+    const releaseButton = await renderAndLoad();
+    fireEvent.click(releaseButton);
+
+    await screen.findByRole('link', { name: /view on explorer/i }, { timeout: 10_000 });
+    expect(screen.getByRole('status')).toHaveTextContent('Confirmed!');
+    expect(releaseArgs).not.toBeNull();
+    expect(releaseArgs).toHaveLength(2);
+    expect(releaseArgs![0].type).toBe('scvU64');
+    expect(releaseArgs![0].value).toBe(BigInt(FUNDED_ESCROW.id));
+    expect(releaseArgs![1].type).toBe('scvU32');
+    expect(releaseArgs![1].value).toBe(0);
+  });
+
   it('simulation error: shows the mapped contract error and never reaches the wallet', async () => {
     installFake({ actionSimulateError: 'Error(Contract, #10)' });
 

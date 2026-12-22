@@ -7,6 +7,15 @@ import {
   parseStats,
   unwrapData,
 } from './schemas';
+import {
+  parseContract,
+  parseContractList,
+  parseHistory,
+  parseReputation,
+  parseStats,
+  unwrapData,
+  type ActivityEvent,
+} from './schemas';
 
 export interface Milestone {
   index: number;
@@ -77,6 +86,11 @@ export interface Stats {
   totalReleased: number;
 }
 
+export interface EscrowHistoryPage {
+  events: ActivityEvent[];
+  nextCursor: string | null;
+}
+
 export async function getStats(): Promise<Stats> {
   const res = await api<unknown>('/stats');
   const parsed = parseStats(unwrapData(res), 'data');
@@ -114,6 +128,8 @@ const FRIENDLY_CODES: Record<string, string> = {
   invalid_split: 'The dispute split is invalid. It must be between 0 and 100%.',
   invalid_rating: 'Ratings must be a whole number from 1 to 5.',
   unauthorized: 'You are not allowed to perform that action.',
+  contract_locked: 'That escrow cannot be modified because it is locked.',
+  forbidden: 'You are not allowed to perform that action.',
 };
 const FRIENDLY_KIND: Record<ApiErrorKind, string> = {
   network: 'We could not reach the TalentTrust API. Check your connection and try again.',
@@ -143,9 +159,21 @@ export class ApiError extends Error {
 export interface ApiOptions {
   method?: string;
   body?: unknown;
+  headers?: HeadersInit;
   signal?: AbortSignal;
   timeoutMs?: number;
   retries?: number;
+}
+
+export interface ApiResponse<T> {
+  data: T;
+  etag: string | null;
+}
+
+const responseEtags = new Map<string, string>();
+
+export function getResponseEtag(path: string): string | null {
+  return responseEtags.get(path) ?? null;
 }
 
 const DEFAULT_TIMEOUT_MS = 10000;
@@ -246,7 +274,7 @@ function isGet(method: string): boolean {
   return method.toUpperCase() === 'GET';
 }
 
-export async function api<T>(path: string, init: ApiOptions = {}): Promise<T> {
+export async function apiWithMeta<T>(path: string, init: ApiOptions = {}): Promise<ApiResponse<T>> {
   const method = init.method ?? 'GET';
   const timeoutMs = init.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const maxRetries = isGet(method) ? init.retries ?? MAX_RETRIES : 0;
@@ -268,9 +296,13 @@ export async function api<T>(path: string, init: ApiOptions = {}): Promise<T> {
 
     let res: Response;
     try {
+      const headers = new Headers(init.headers);
+      if (init.body !== undefined && !headers.has('content-type')) {
+        headers.set('content-type', 'application/json');
+      }
       res = await fetch(url, {
         method,
-        headers: init.body !== undefined ? { 'content-type': 'application/json' } : undefined,
+        headers: init.body !== undefined || init.headers !== undefined ? headers : undefined,
         body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
         cache: 'no-store',
         signal,
@@ -308,8 +340,16 @@ export async function api<T>(path: string, init: ApiOptions = {}): Promise<T> {
       });
     }
 
-    return data as T;
+    const etag = res.headers.get('etag');
+    if (etag) responseEtags.set(path, etag);
+    else responseEtags.delete(path);
+    return { data: data as T, etag };
   }
+}
+
+export async function api<T>(path: string, init: ApiOptions = {}): Promise<T> {
+  const { data } = await apiWithMeta<T>(path, init);
+  return data;
 }
 
 /** Unwrap the Reputation that the rate endpoint returns, if present. */
@@ -355,4 +395,27 @@ export async function listContracts(opts?: {
     });
   }
   return list.data;
+}
+
+/**
+ * Fetch one page of indexed escrow activity history.
+ *
+ * Calls GET /api/v1/contracts/:id/history?cursor=<cursor>. The response is
+ * parsed with `parseHistory` and mapped to `ActivityEvent` entries so the
+ * activity timeline can merge it with live RPC events.
+ */
+export async function getEscrowHistory(id: number | string, cursor?: string | null): Promise<EscrowHistoryPage> {
+  const params = new URLSearchParams();
+  if (cursor) params.set('cursor', cursor);
+  const qs = params.toString();
+  const res = await api<unknown>(`/api/v1/contracts/${encodeURIComponent(String(id))}/history${qs ? `?${qs}` : ''}`);
+  const parsed = parseHistory(unwrapData(res), 'data');
+  if (!parsed.ok) {
+    throw new ApiError({
+      kind: 'schema',
+      message: `${parsed.path}: ${parsed.message}`,
+      userMessage: `Invalid escrow history payload (${parsed.path}).`,
+    });
+  }
+  return parsed.data;
 }

@@ -22,14 +22,10 @@ import {
 } from '@stellar/stellar-sdk';
 import { getRpcServer } from './rpcServer';
 import { stellarConfig } from '@/lib/stellar/config';
+import { TX_TIMEOUT_SECONDS } from '@/lib/stellar/escrow';
 
 /**
- * The network passphrase for the configured Stellar network.
- * Sourced from the central config — never hard-coded to testnet.
- *
- * Re-exported as TESTNET_PASSPHRASE for backward compatibility with
- * existing tests and consumers that import this name. The value is now
- * network-aware; on testnet it still equals Networks.TESTNET.
+ * @deprecated Use `stellarConfig.passphrase` instead. Kept as a compatibility re-export.
  */
 export const TESTNET_PASSPHRASE: string = stellarConfig.passphrase;
 
@@ -85,10 +81,10 @@ export async function buildCreateContractTx(
 
   const tx = new TransactionBuilder(account, {
     fee: BASE_FEE,
-    networkPassphrase: TESTNET_PASSPHRASE,
+    networkPassphrase: stellarConfig.passphrase,
   })
     .addOperation(contract.call('create_contract', clientScVal, freelancerScVal, tokenScVal, amountsScVal))
-    .setTimeout(180) // 3 minutes
+    .setTimeout(TX_TIMEOUT_SECONDS)
     .build();
 
   return tx;

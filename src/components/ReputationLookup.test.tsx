@@ -17,6 +17,7 @@ vi.mock('next/navigation', () => ({
 
 vi.mock('@/lib/stellar/reputation', () => ({
   readOnChainReputation: vi.fn(),
+  readOnChainClientReputation: vi.fn(),
 }));
 
 const mockReadOnChain = vi.mocked(readOnChainReputation);
