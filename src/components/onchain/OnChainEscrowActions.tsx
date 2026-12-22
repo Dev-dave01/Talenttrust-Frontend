@@ -15,6 +15,8 @@ import { simulateSignSubmit, TxStatus } from '@/lib/stellar/submit';
 import { isTransactionCancelled } from '@/lib/stellar/transaction';
 import { parseContractError } from '@/lib/stellar/errors';
 import { explorerTxUrl } from '@/lib/stellar/config';
+import { useIsArbiter } from '@/lib/stellar/useIsArbiter';
+import OnChainDisputePanel from './OnChainDisputePanel';
 
 // ── Guard logic (pure, exported for tests) ───────────────────────────────────
 
@@ -22,17 +24,21 @@ export type ActionGuards = {
   canFund: boolean;
   canReleaseMilestone: (index: number) => boolean;
   canCancel: boolean;
+  canDispute: boolean;
+  canResolve: boolean;
 };
 
 export function computeGuards(
   escrow: OnChainEscrow | null,
-  callerAddress: string | null
+  callerAddress: string | null,
+  isArbiter = false,
 ): ActionGuards {
   if (!escrow || !callerAddress) {
-    return { canFund: false, canReleaseMilestone: () => false, canCancel: false };
+    return { canFund: false, canReleaseMilestone: () => false, canCancel: false, canDispute: false, canResolve: false };
   }
-  const isClient =
-    escrow.client.toLowerCase() === callerAddress.toLowerCase();
+  const caller = callerAddress.toLowerCase();
+  const isClient = escrow.client.toLowerCase() === caller;
+  const isFreelancer = escrow.freelancer.toLowerCase() === caller;
   const isCreated = escrow.status === 'Created';
   const isFunded = escrow.status === 'Funded';
   const isTerminal =
@@ -53,6 +59,8 @@ export function computeGuards(
       return available >= ms.amount;
     },
     canCancel: isClient && (isCreated || isFunded) && !isTerminal,
+    canDispute: (isClient || isFreelancer) && isFunded,
+    canResolve: isArbiter && escrow.status === 'Disputed',
   };
 }
 
@@ -179,6 +187,7 @@ export type OnChainEscrowActionsProps = { id: number };
 
 export default function OnChainEscrowActions({ id }: OnChainEscrowActionsProps) {
   const { address } = useWallet();
+  const isArbiter = useIsArbiter();
   const [escrow, setEscrow] = useState<OnChainEscrow | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -194,8 +203,8 @@ export default function OnChainEscrowActions({ id }: OnChainEscrowActionsProps) 
   const cancelTitleId = useId();
   const depositInputId = useId();
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  const load = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
     setLoadError(null);
     try {
       const data = await getContract(id);
@@ -205,11 +214,11 @@ export default function OnChainEscrowActions({ id }: OnChainEscrowActionsProps) 
     } catch (err) {
       setLoadError(parseContractError(err));
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [id]);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => { void load(); }, [load]);
 
   useEffect(
     () => () => {
@@ -218,7 +227,7 @@ export default function OnChainEscrowActions({ id }: OnChainEscrowActionsProps) 
     [],
   );
 
-  const guards = computeGuards(escrow, address ?? null);
+  const guards = computeGuards(escrow, address ?? null, isArbiter === true);
   const isClient =
     escrow ? (address ?? '').toLowerCase() === escrow.client.toLowerCase() : false;
 
@@ -428,6 +437,22 @@ export default function OnChainEscrowActions({ id }: OnChainEscrowActionsProps) 
                 </li>
               ))}
             </ul>
+          </div>
+        )}
+
+        {(guards.canDispute || guards.canResolve) && (
+          <div className="onchain-section">
+            <OnChainDisputePanel
+              id={id}
+              escrow={escrow}
+              address={address ?? null}
+              guards={guards}
+              disabled={isBusy}
+              onBusy={isBusy}
+              onAfterSuccess={async () => {
+                await load(true);
+              }}
+            />
           </div>
         )}
 

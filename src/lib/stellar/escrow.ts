@@ -224,6 +224,36 @@ export async function buildCancelTx(
   return buildTx(sourceAddress, op);
 }
 
+export async function buildOpenDisputeTx(
+  id: number,
+  caller: string,
+): Promise<BuiltTx> {
+  const contract = getEscrowContract();
+  const op = contract.call(
+    'open_dispute',
+    nativeToScVal(BigInt(id), { type: 'u64' }),
+    nativeToScVal(caller, { type: 'address' }),
+  );
+  return buildTx(caller, op);
+}
+
+export async function buildResolveDisputeTx(
+  caller: string,
+  id: number,
+  freelancerBps: number,
+  bondToOpener: boolean,
+): Promise<BuiltTx> {
+  const contract = getEscrowContract();
+  const op = contract.call(
+    'resolve_dispute',
+    nativeToScVal(caller, { type: 'address' }),
+    nativeToScVal(BigInt(id), { type: 'u64' }),
+    nativeToScVal(freelancerBps, { type: 'u32' }),
+    nativeToScVal(bondToOpener, { type: 'bool' }),
+  );
+  return buildTx(caller, op);
+}
+
 // ── Utilities ───────────────────────────────────────────────────────────────
 
 /** Format stroops (bigint) as 7-decimal XLM string. No Number() on stroop values. */

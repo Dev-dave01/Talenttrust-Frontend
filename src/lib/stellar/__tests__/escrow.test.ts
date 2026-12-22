@@ -11,6 +11,8 @@ import {
   buildDepositTx,
   buildReleaseTx,
   buildCancelTx,
+  buildOpenDisputeTx,
+  buildResolveDisputeTx,
   TX_TIMEOUT_SECONDS,
   decodeEscrow,
   EscrowDecodeError,
@@ -82,6 +84,46 @@ describe('TX_TIMEOUT_SECONDS', () => {
     }
   );
 });
+
+describe('dispute transaction builders', () => {
+  const CALLER = 'GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF';
+
+  beforeEach(() => {
+    installFakeSoroban(createFakeSoroban());
+  });
+  afterEach(() => {
+    installFakeSoroban(null);
+  });
+
+  it('encodes open_dispute(id: u64, caller: address)', async () => {
+    const built = await buildOpenDisputeTx(42, CALLER);
+    const tx = TransactionBuilder.fromXDR(built.xdr, built.networkPassphrase) as Transaction;
+    const op = tx.operations[0] as unknown as {
+      func: { invokeContract: { functionName: { toString(): string }; args: xdr.ScVal[] } };
+    };
+    const invoke = op.func.invokeContract;
+
+    expect(invoke.functionName.toString()).toBe('open_dispute');
+    expect(invoke.args[0].toXDR('base64')).toBe(nativeToScVal(42n, { type: 'u64' }).toXDR('base64'));
+    expect(invoke.args[1].toXDR('base64')).toBe(nativeToScVal(CALLER, { type: 'address' }).toXDR('base64'));
+  });
+
+  it('encodes resolve_dispute(caller, id: u64, freelancer_bps: u32, bond_to_opener: bool)', async () => {
+    const built = await buildResolveDisputeTx(CALLER, 42, 7500, true);
+    const tx = TransactionBuilder.fromXDR(built.xdr, built.networkPassphrase) as Transaction;
+    const op = tx.operations[0] as unknown as {
+      func: { invokeContract: { functionName: { toString(): string }; args: xdr.ScVal[] } };
+    };
+    const invoke = op.func.invokeContract;
+
+    expect(invoke.functionName.toString()).toBe('resolve_dispute');
+    expect(invoke.args[0].toXDR('base64')).toBe(nativeToScVal(CALLER, { type: 'address' }).toXDR('base64'));
+    expect(invoke.args[1].toXDR('base64')).toBe(nativeToScVal(42n, { type: 'u64' }).toXDR('base64'));
+    expect(invoke.args[2].toXDR('base64')).toBe(xdr.ScVal.scvU32(7500).toXDR('base64'));
+    expect(invoke.args[3].toXDR('base64')).toBe(xdr.ScVal.scvBool(true).toXDR('base64'));
+  });
+});
+
 
 describe('CONTRACT_ERRORS', () => {
   it('re-exports the shared derived lookup', () => expect(CONTRACT_ERRORS).toBe(sharedNames));

@@ -6,10 +6,13 @@ import * as escrowLib from '@/lib/stellar/escrow';
 import * as submitLib from '@/lib/stellar/submit';
 import { useWallet } from '@/components/wallet/WalletProvider';
 import { escrowErrorMessage } from '@/lib/stellar/errors';
+import { useIsArbiter } from '@/lib/stellar/useIsArbiter';
 
 vi.mock('@/components/wallet/WalletProvider');
+vi.mock('@/lib/stellar/useIsArbiter', () => ({ useIsArbiter: vi.fn(() => false) }));
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const mockUseWallet = useWallet as unknown as ReturnType<typeof vi.fn>;
+const mockUseIsArbiter = vi.mocked(useIsArbiter);
 
 const CLIENT = 'GCLIENT111';
 const FREELANCER = 'GFREELANCER111';
@@ -38,6 +41,7 @@ function wallet(address: string | null = CLIENT) {
 
 beforeEach(() => {
   vi.restoreAllMocks();
+  mockUseIsArbiter.mockReturnValue(false);
   wallet();
 });
 

@@ -1,5 +1,12 @@
 import { site } from './site';
-import { parseContract, parseContractList, parseReputation, parseStats, unwrapData } from './schemas';
+import {
+  parseContract,
+  parseContractList,
+  parseReputation,
+  parseRevisionList,
+  parseStats,
+  unwrapData,
+} from './schemas';
 
 export interface Milestone {
   index: number;
@@ -36,6 +43,26 @@ export interface Dispute {
   resolvedAt?: string | null;
 }
 
+export interface RevisionMilestone {
+  index: number;
+  title: string;
+  amount: number | string;
+  released: boolean;
+}
+
+export interface ContractRevisionChange {
+  field: string;
+  from: unknown;
+  to: unknown;
+}
+
+export interface ContractRevision {
+  revision: number;
+  at: string;
+  actor?: string;
+  changes: ContractRevisionChange[];
+}
+
 export interface Reputation {
   address: string;
   completedContracts: number;
@@ -58,6 +85,19 @@ export async function getStats(): Promise<Stats> {
       kind: 'schema',
       message: `${parsed.path}: ${parsed.message}`,
       userMessage: `Invalid stats payload (${parsed.path}).`,
+    });
+  }
+  return parsed.data;
+}
+
+export async function getRevisions(id: number): Promise<ContractRevision[]> {
+  const res = await api<unknown>(`/api/v1/contracts/${encodeURIComponent(String(id))}/revisions`);
+  const parsed = parseRevisionList(unwrapData(res), 'data');
+  if (!parsed.ok) {
+    throw new ApiError({
+      kind: 'schema',
+      message: `${parsed.path}: ${parsed.message}`,
+      userMessage: `Invalid revision history (${parsed.path}).`,
     });
   }
   return parsed.data;

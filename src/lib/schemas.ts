@@ -1,4 +1,13 @@
-import type { Dispute, EscrowContract, Milestone, Reputation, Stats } from './api';
+import type {
+  ContractRevision,
+  ContractRevisionChange,
+  Dispute,
+  EscrowContract,
+  Milestone,
+  Reputation,
+  RevisionMilestone,
+  Stats,
+} from './api';
 
 export type ParseOk<T> = { ok: true; data: T };
 export type ParseErr = { ok: false; path: string; message: string };
@@ -164,6 +173,109 @@ export function parseContractList(raw: unknown, path = 'data'): ParseResult<Escr
     list.push(c.data);
   }
   return { ok: true, data: list };
+}
+
+function safeInteger(v: unknown, path: string): ParseResult<number> {
+  const parsed = finiteNumber(v, path);
+  if (!parsed.ok) return parsed;
+  if (!Number.isSafeInteger(parsed.data)) return fail(path, 'expected safe integer');
+  return parsed;
+}
+
+function parseRevisionMilestone(raw: unknown, path: string): ParseResult<RevisionMilestone> {
+  if (!isRecord(raw)) return fail(path, 'expected object');
+  const index = safeInteger(raw.index, `${path}.index`);
+  if (!index.ok) return index;
+  const title = str(raw.title, `${path}.title`);
+  if (!title.ok) return title;
+
+  let amount: number | string;
+  if (typeof raw.amount === 'string') {
+    if (!/^-?\d+$/.test(raw.amount.trim())) return fail(`${path}.amount`, 'expected decimal string');
+    amount = raw.amount.trim();
+  } else {
+    const parsed = safeInteger(raw.amount, `${path}.amount`);
+    if (!parsed.ok) return parsed;
+    amount = parsed.data;
+  }
+
+  const released = bool(raw.released, `${path}.released`);
+  if (!released.ok) return released;
+  return { ok: true, data: { index: index.data, title: title.data, amount, released: released.data } };
+}
+
+function parseRevisionMilestoneList(raw: unknown, path: string): ParseResult<RevisionMilestone[]> {
+  if (!Array.isArray(raw)) return fail(path, 'expected array');
+  const milestones: RevisionMilestone[] = [];
+  for (let i = 0; i < raw.length; i += 1) {
+    const parsed = parseRevisionMilestone(raw[i], `${path}[${i}]`);
+    if (!parsed.ok) return parsed;
+    milestones.push(parsed.data);
+  }
+  return { ok: true, data: milestones };
+}
+
+function parseRevisionChange(raw: unknown, path: string): ParseResult<ContractRevisionChange> {
+  if (!isRecord(raw)) return fail(path, 'expected object');
+  const field = str(raw.field, `${path}.field`);
+  if (!field.ok) return field;
+  if (!field.data.trim()) return fail(`${path}.field`, 'expected non-empty string');
+  if (!Object.prototype.hasOwnProperty.call(raw, 'from') || !Object.prototype.hasOwnProperty.call(raw, 'to')) {
+    return fail(path, 'expected from and to');
+  }
+
+  if (field.data === 'milestones') {
+    const from = parseRevisionMilestoneList(raw.from, `${path}.from`);
+    if (!from.ok) return from;
+    const to = parseRevisionMilestoneList(raw.to, `${path}.to`);
+    if (!to.ok) return to;
+    return { ok: true, data: { field: field.data, from: from.data, to: to.data } };
+  }
+
+  if (field.data === 'title') {
+    const from = str(raw.from, `${path}.from`);
+    if (!from.ok) return from;
+    const to = str(raw.to, `${path}.to`);
+    if (!to.ok) return to;
+    return { ok: true, data: { field: field.data, from: from.data, to: to.data } };
+  }
+
+  return { ok: true, data: { field: field.data, from: raw.from, to: raw.to } };
+}
+
+function parseRevision(raw: unknown, path: string): ParseResult<ContractRevision> {
+  if (!isRecord(raw)) return fail(path, 'expected object');
+  const revision = safeInteger(raw.revision, `${path}.revision`);
+  if (!revision.ok) return revision;
+  const at = str(raw.at, `${path}.at`);
+  if (!at.ok) return at;
+  if (!Array.isArray(raw.changes)) return fail(`${path}.changes`, 'expected array');
+
+  const changes: ContractRevisionChange[] = [];
+  for (let i = 0; i < raw.changes.length; i += 1) {
+    const change = parseRevisionChange(raw.changes[i], `${path}.changes[${i}]`);
+    if (!change.ok) return change;
+    changes.push(change.data);
+  }
+
+  const out: ContractRevision = { revision: revision.data, at: at.data, changes };
+  if (raw.actor !== undefined && raw.actor !== null) {
+    const actor = str(raw.actor, `${path}.actor`);
+    if (!actor.ok) return actor;
+    out.actor = actor.data;
+  }
+  return { ok: true, data: out };
+}
+
+export function parseRevisionList(raw: unknown, path = 'data'): ParseResult<ContractRevision[]> {
+  if (!Array.isArray(raw)) return fail(path, 'expected array');
+  const revisions: ContractRevision[] = [];
+  for (let i = 0; i < raw.length; i += 1) {
+    const parsed = parseRevision(raw[i], `${path}[${i}]`);
+    if (!parsed.ok) return parsed;
+    revisions.push(parsed.data);
+  }
+  return { ok: true, data: revisions };
 }
 
 export function parseReputation(raw: unknown, path = 'data'): ParseResult<Reputation> {

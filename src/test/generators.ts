@@ -6,6 +6,15 @@
  * with `INVARIANT_SEED=<seed> npx vitest run src/lib/__tests__/invariants.test.ts`.
  */
 import type { EscrowContract, Milestone } from '@/lib/api';
+import {
+  PAGE_SIZES,
+  SORTS,
+  STATUSES,
+  type ContractQuery,
+  type Sort,
+} from '@/lib/contractQuery';
+
+const QUERY_WORDS = ['', '', 'design', 'API', '1', 'gclient1', 'usdc', 'zzz', 'e'];
 
 export type Status = EscrowContract['status'];
 
@@ -152,6 +161,18 @@ export function genContractList(rng: Rng, maxLength = 60): EscrowContract[] {
   const length = rng.int(0, maxLength);
   const ids = rng.shuffle(Array.from({ length: length * 3 + 1 }, (_, i) => i + 1)).slice(0, length);
   return ids.map((id) => genContract(rng, { id }));
+}
+
+/** Generates a complete, URL-safe query; the return type catches missing fields. */
+export function genContractQuery(rng: Rng): ContractQuery {
+  const query: ContractQuery = {
+    status: rng.bool(0.5) ? '' : rng.pick(STATUSES),
+    q: rng.pick(QUERY_WORDS),
+    sort: rng.pick(Object.keys(SORTS) as Sort[]),
+    page: rng.int(1, 5),
+    size: rng.pick(PAGE_SIZES),
+  };
+  return query;
 }
 
 /** True when a contract satisfies the same consistency rules the generator guarantees. */

@@ -23,6 +23,7 @@ import {
 } from '@/test/fakeSoroban';
 import type { OnChainEscrow } from '@/lib/stellar/escrow';
 import { escrowErrorMessage, parseContractError } from '@/lib/stellar/errors';
+import { useIsArbiter } from '@/lib/stellar/useIsArbiter';
 
 // jsdom swaps in its own Uint8Array realm, which the SDK's XDR validation
 // rejects; restore Node's constructor before any transaction is built.
@@ -30,6 +31,7 @@ import { escrowErrorMessage, parseContractError } from '@/lib/stellar/errors';
 (globalThis as any).Uint8Array = Object.getPrototypeOf(Buffer);
 
 vi.mock('@/components/wallet/WalletProvider');
+vi.mock('@/lib/stellar/useIsArbiter', () => ({ useIsArbiter: vi.fn(() => false) }));
 
 // Only the boundaries are faked: the RPC server and the wallet module.
 // The action path (build → simulate → sign → send → poll) runs end-to-end
@@ -59,6 +61,7 @@ vi.mock('@/lib/stellar/freighter', async () => {
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const mockUseWallet = useWallet as unknown as ReturnType<typeof vi.fn>;
+const mockUseIsArbiter = vi.mocked(useIsArbiter);
 
 const CLIENT = 'GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF';
 const FREELANCER = 'GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAC6PV';
@@ -88,6 +91,7 @@ function installFake(script: Parameters<typeof createFakeSoroban>[0] = {}) {
 }
 
 beforeEach(() => {
+  mockUseIsArbiter.mockReturnValue(false);
   mockUseWallet.mockReturnValue({
     address: CLIENT,
     isConnecting: false,
@@ -108,7 +112,58 @@ async function renderAndLoad() {
   return screen.findByRole('button', { name: /release milestone 1/i });
 }
 
+async function renderDisputedAndLoad() {
+  render(<OnChainEscrowActions id={1} />);
+  return screen.findByRole('button', { name: /review resolution/i });
+}
+
 describe('on-chain actions flow (fake RPC + fake Freighter)', () => {
+  it('raise dispute: client signs open_dispute and reaches confirmation', async () => {
+    const disputed: OnChainEscrow = { ...FUNDED_ESCROW, status: 'Disputed' };
+    let reads = 0;
+    fake.script.readRetval = buildEscrowScVal(FUNDED_ESCROW);
+    // After confirmation, reload returns disputed escrow.
+    fake.script.onSimulate = async (fn) => {
+      if (fn === 'get_contract') {
+        reads += 1;
+        if (reads > 1) fake.script.readRetval = buildEscrowScVal(disputed);
+      }
+    };
+
+    render(<OnChainEscrowActions id={1} />);
+    fireEvent.click(await screen.findByRole('button', { name: /raise dispute/i }));
+    fireEvent.click(screen.getByRole('button', { name: /confirm dispute/i }));
+
+    expect(await screen.findByText('Confirmed!', undefined, { timeout: 3000 })).toBeInTheDocument();
+    expect(fake.calls).toContain('signTransaction');
+    expect(fake.calls).toContain('sendTransaction');
+    expect(fake.calls.filter((c) => c === 'getTransaction').length).toBeGreaterThan(0);
+  });
+
+  it('resolve dispute: arbiter signs resolve_dispute with selected split', async () => {
+    mockUseIsArbiter.mockReturnValue(true);
+    mockUseWallet.mockReturnValue({
+      address: CLIENT,
+      isConnecting: false,
+      error: null,
+      connect: vi.fn(),
+      disconnect: vi.fn(),
+    });
+    const disputed: OnChainEscrow = { ...FUNDED_ESCROW, status: 'Disputed' };
+    fake.script.readRetval = buildEscrowScVal(disputed);
+
+    await renderDisputedAndLoad();
+    fireEvent.change(screen.getByLabelText(/freelancer share percent/i), {
+      target: { value: '75' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /review resolution/i }));
+    fireEvent.click(screen.getByRole('button', { name: /confirm resolution/i }));
+
+    expect(await screen.findByText('Confirmed!', undefined, { timeout: 3000 })).toBeInTheDocument();
+    expect(fake.calls).toContain('signTransaction');
+    expect(fake.calls).toContain('sendTransaction');
+  });
+
   it(
     'release: runs build → simulate → sign → submit → poll, shows progress labels in order, and links the confirmed tx',
     async () => {

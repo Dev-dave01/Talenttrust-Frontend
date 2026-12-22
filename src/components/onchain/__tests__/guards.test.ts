@@ -28,6 +28,7 @@ describe('computeGuards — button visibility', () => {
     expect(g.canFund).toBe(true);
     expect(g.canCancel).toBe(true);
     expect(g.canReleaseMilestone(0)).toBe(false);
+    expect(g.canDispute).toBe(false);
   });
 
   test('client + Funded + full balance: canRelease both milestones', () => {
@@ -38,6 +39,7 @@ describe('computeGuards — button visibility', () => {
     expect(g.canReleaseMilestone(0)).toBe(true);
     expect(g.canReleaseMilestone(1)).toBe(true);
     expect(g.canCancel).toBe(true);
+    expect(g.canDispute).toBe(true);
   });
 
   test('client + Funded + insufficient balance: no release', () => {
@@ -88,7 +90,7 @@ describe('computeGuards — button visibility', () => {
     expect(g.canCancel).toBe(false);
   });
 
-  test('client + Disputed: no actions', () => {
+  test('client + Disputed: no funding/release/cancel/dispute actions', () => {
     const g = computeGuards(
       make({ status: 'Disputed', fundedAmount: 100_000_000n }),
       CLIENT
@@ -96,6 +98,8 @@ describe('computeGuards — button visibility', () => {
     expect(g.canFund).toBe(false);
     expect(g.canReleaseMilestone(0)).toBe(false);
     expect(g.canCancel).toBe(false);
+    expect(g.canDispute).toBe(false);
+    expect(g.canResolve).toBe(false);
   });
 
   test('client + Resolved: no actions', () => {
@@ -106,9 +110,11 @@ describe('computeGuards — button visibility', () => {
     expect(g.canFund).toBe(false);
     expect(g.canReleaseMilestone(0)).toBe(false);
     expect(g.canCancel).toBe(false);
+    expect(g.canDispute).toBe(false);
+    expect(g.canResolve).toBe(false);
   });
 
-  test('freelancer: no actions on Funded', () => {
+  test('freelancer can dispute a funded escrow but cannot fund, release or cancel', () => {
     const g = computeGuards(
       make({ status: 'Funded', fundedAmount: 100_000_000n }),
       FREELANCER
@@ -116,12 +122,24 @@ describe('computeGuards — button visibility', () => {
     expect(g.canFund).toBe(false);
     expect(g.canReleaseMilestone(0)).toBe(false);
     expect(g.canCancel).toBe(false);
+    expect(g.canDispute).toBe(true);
+    expect(g.canResolve).toBe(false);
+  });
+
+  test('arbiter can resolve a disputed escrow only', () => {
+    const arbiter = 'GARBITER111';
+    const disputed = make({ status: 'Disputed', fundedAmount: 100_000_000n });
+    expect(computeGuards(disputed, arbiter, true).canResolve).toBe(true);
+    expect(computeGuards(disputed, arbiter, false).canResolve).toBe(false);
+    expect(computeGuards(make({ status: 'Funded', fundedAmount: 100_000_000n }), arbiter, true).canResolve).toBe(false);
   });
 
   test('anonymous (null address): no actions', () => {
     const g = computeGuards(make(), null);
     expect(g.canFund).toBe(false);
     expect(g.canCancel).toBe(false);
+    expect(g.canDispute).toBe(false);
+    expect(g.canResolve).toBe(false);
   });
 
   test('null escrow: no actions', () => {

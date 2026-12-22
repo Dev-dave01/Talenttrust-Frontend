@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { CopyButton } from '@/components/CopyButton';
 import { MilestoneTimeline } from '@/components/milestones/MilestoneTimeline';
+import { RevisionHistory } from '@/components/escrow/RevisionHistory';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { WatchToggle } from '@/components/WatchToggle';
 import { useContract } from '@/hooks/useContracts';
@@ -179,6 +180,10 @@ export function EscrowOverview({ id }: { id: number }) {
           <p>{contract.dispute.reason}</p>
         </section>
       )}
+
+      <div style={{ marginTop: 16 }}>
+        <RevisionHistory id={contract.id} />
+      </div>
 
       <nav className="actions" aria-label="Escrow documents" style={{ marginTop: 20 }}>
         <Link href={`/contracts/${contract.id}/statement`} className="btn btn-secondary">

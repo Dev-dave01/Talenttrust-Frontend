@@ -9,13 +9,22 @@ import { describe, expect, it } from 'vitest';
 import type { EscrowContract } from '@/lib/api';
 import { buildStatement, ledgerSum } from '@/lib/statement';
 import { applyDeposit, applyRelease } from '@/lib/optimistic';
-import { applyQuery, filterContracts, PAGE_SIZE, SORTS, type ContractQuery, type Sort } from '@/lib/contractQuery';
+import {
+  applyQuery,
+  filterContracts,
+  PAGE_SIZES,
+  parseQuery,
+  toSearchParams,
+  type ContractQuery,
+} from '@/lib/contractQuery';
+import { presetToSearch, searchToPreset, type FilterPreset } from '@/lib/filterPresets';
 import {
   ALL_STATUSES,
   createRng,
   forAll,
   genContract,
   genContractList,
+  genContractQuery,
   isConsistent,
   mulberry32,
   shrinkContract,
@@ -173,26 +182,23 @@ describe('optimistic invariants', () => {
 });
 
 describe('paging invariants', () => {
-  const sorts = Object.keys(SORTS) as Sort[];
-  const QUERY_WORDS = ['', '', 'design', 'API', '1', 'gclient1', 'usdc', 'zzz', 'e'];
-
-  const genCase = (rng: Rng) => ({
+  const genCase = (size: ContractQuery['size']) => (rng: Rng) => ({
     list: genContractList(rng),
-    query: { status: '', q: rng.pick(QUERY_WORDS), sort: rng.pick(sorts), page: 1, size: PAGE_SIZE } as ContractQuery,
+    query: { ...genContractQuery(rng), size } satisfies ContractQuery,
   });
 
-  it('paging every page of a filtered list reproduces it exactly once', () => {
-    forAll(genCase, ({ list, query }) => {
+  it.each(PAGE_SIZES)('paging every page of a filtered list with %i items reproduces it exactly once', (size) => {
+    forAll(genCase(size), ({ list, query }) => {
       const expected = filterContracts(list, query);
       const first = applyQuery(list, query);
       expect(first.total).toBe(expected.length);
-      expect(first.pageCount).toBe(Math.max(1, Math.ceil(expected.length / PAGE_SIZE)));
+      expect(first.pageCount).toBe(Math.max(1, Math.ceil(expected.length / size)));
 
       const seen: EscrowContract[] = [];
       for (let page = 1; page <= first.pageCount; page += 1) {
         const r = applyQuery(list, { ...query, page });
         expect(r.page).toBe(page);
-        if (page < r.pageCount) expect(r.items).toHaveLength(PAGE_SIZE);
+        if (page < r.pageCount) expect(r.items).toHaveLength(size);
         expect(r.from).toBe(r.items.length ? seen.length + 1 : 0);
         expect(r.to).toBe(seen.length + r.items.length);
         seen.push(...r.items);
@@ -212,6 +218,29 @@ describe('paging invariants', () => {
       // A page past the end clamps to the last page.
       expect(applyQuery(list, { ...query, page: first.pageCount + 3 }).page).toBe(first.pageCount);
     }, { runs: RUNS, show: ({ list, query }) => JSON.stringify({ query, ids: list.map((c) => c.id) }) });
+  });
+
+  it('toSearchParams and parseQuery round-trip status, q, sort, page and size', () => {
+    forAll(genContractQuery, (query) => {
+      expect(parseQuery(toSearchParams(query))).toEqual(query);
+    }, { runs: RUNS });
+  });
+
+  it('presetToSearch and searchToPreset round-trip the query including size', () => {
+    const views: FilterPreset['view'][] = ['all', 'client', 'freelancer'];
+    forAll(
+      (rng) => ({
+        name: 'Saved query',
+        preset: { query: genContractQuery(rng), view: rng.pick(views) } satisfies Pick<FilterPreset, 'query' | 'view'>,
+      }),
+      ({ name, preset }) => {
+        const restored = searchToPreset(presetToSearch(preset), name);
+        expect(restored.query).toEqual(preset.query);
+        expect(restored.view).toBe(preset.view);
+        expect(restored.name).toBe(name);
+      },
+      { runs: RUNS },
+    );
   });
 });
 

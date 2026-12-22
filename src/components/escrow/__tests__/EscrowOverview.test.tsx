@@ -84,6 +84,7 @@ describe('EscrowOverview', () => {
       'href',
       '/contracts/onchain/42',
     );
+    expect(screen.getByText('Revision history')).toBeInTheDocument();
   });
 
   it('shows a friendly not-found state for API 404 errors', () => {
